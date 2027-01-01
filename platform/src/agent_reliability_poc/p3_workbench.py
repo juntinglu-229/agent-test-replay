@@ -50,10 +50,16 @@ class JobQueue:
         except Exception:
             self.lockfile.close()
             raise RuntimeError("queue already owned by another local P3 workbench")
-        with self.connect() as db:
-            db.execute("PRAGMA journal_mode=WAL")
-            db.execute("CREATE TABLE IF NOT EXISTS job(id TEXT PRIMARY KEY,request_id TEXT UNIQUE NOT NULL,scenario_json TEXT NOT NULL,scenario_sha256 TEXT NOT NULL,state TEXT NOT NULL,created REAL NOT NULL,updated REAL NOT NULL,error_code TEXT)")
-            db.execute("UPDATE job SET state='INTERRUPTED',error_code='server_interrupted',updated=? WHERE state='RUNNING'", (time.time(),))
+        try:
+            with self.connect() as db:
+                self.check_namespace(db)
+                db.commit()
+                db.execute("PRAGMA journal_mode=WAL")
+                db.execute("CREATE TABLE IF NOT EXISTS job(id TEXT PRIMARY KEY,request_id TEXT UNIQUE NOT NULL,scenario_json TEXT NOT NULL,scenario_sha256 TEXT NOT NULL,state TEXT NOT NULL,created REAL NOT NULL,updated REAL NOT NULL,error_code TEXT)")
+                db.execute("UPDATE job SET state='INTERRUPTED',error_code='server_interrupted',updated=? WHERE state='RUNNING'", (time.time(),))
+        except Exception:
+            self.lockfile.close()
+            raise
         self.thread = threading.Thread(target=self.loop, name="p3-case-queue", daemon=True)
         self.thread.start()
 
@@ -67,12 +73,53 @@ class JobQueue:
         finally:
             db.close()
 
+    # Trusted local adapter hooks. Default behavior remains the fixed P4 reservation.
+    def check_namespace(self, db):
+        if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='registered_namespace'").fetchone():
+            raise RuntimeError("data directory belongs to the registered-target panel")
+
+    def validate_config(self, value):
+        return validate_scenario(value)
+
+    def config_digest(self, scenario):
+        return scenario_sha256(scenario)
+
+    def canonical_config(self, scenario):
+        return canonical_scenario(scenario).decode("utf-8")
+
+    def run_case(self, output, scenario):
+        return run_configured_case(output / "workflow.sqlite3", output, scenario, lease_seconds=0.8)
+
+    def result_digest(self, result):
+        return result["scenario_sha256"]
+
+    def result_summary(self, result):
+        return {"run_id": result["run_id"], "run_status": result["run_status"],
+                "booked": result["booked"], "qa_status": result["qa"]["qa_status"],
+                "tasks": [{"task_key": task["task_key"], "status": task["status"],
+                           "attempt_count": task["attempt_count"], "fence": task["fence"]}
+                          for task in result["tasks"]]}
+
+    def finish_job(self, db, row, result, state, error):
+        db.execute("UPDATE job SET state=?,error_code=?,updated=? WHERE id=?",
+                   (state, error, time.time(), row["id"]))
+
+    def submission_response(self, job, created):
+        return {"id": job["id"], "state": job["state"], "created": created,
+                "scenario_sha256": job["scenario_sha256"]}
+
+    def read_result(self, job_id):
+        path = self.root / job_id / "result.json"
+        if not path.is_file():
+            return None
+        return json.loads(path.read_text(encoding="utf-8"))
+
     def create(self, scenario_value: object, request_id: str):
-        scenario = validate_scenario(scenario_value)
+        scenario = self.validate_config(scenario_value)
         if type(request_id) is not str or not REQUEST_ID.fullmatch(request_id):
             raise ValueError("request_id_invalid")
-        digest = scenario_sha256(scenario)
-        serialized = canonical_scenario(scenario).decode("utf-8")
+        digest = self.config_digest(scenario)
+        serialized = self.canonical_config(scenario)
         with self.connect() as db:
             db.execute("BEGIN IMMEDIATE")
             existing = db.execute("SELECT * FROM job WHERE request_id=?", (request_id,)).fetchone()
@@ -107,26 +154,16 @@ class JobQueue:
         if row is None:
             return None
         job = self._public(dict(row))
-        result_path = self.root / job_id / "result.json"
-        job["evidence_available"] = result_path.is_file()
-        if job["evidence_available"]:
-            result = json.loads(result_path.read_text(encoding="utf-8"))
-            job["run_id"] = result["run_id"]
-            job["run_status"] = result["run_status"]
-            job["booked"] = result["booked"]
-            job["qa_status"] = result["qa"]["qa_status"]
-            job["tasks"] = [{"task_key": task["task_key"], "status": task["status"],
-                             "attempt_count": task["attempt_count"], "fence": task["fence"]}
-                            for task in result["tasks"]]
+        result = self.read_result(job_id)
+        job["evidence_available"] = result is not None
+        if result is not None:
+            job.update(self.result_summary(result))
         return job
 
     def evidence(self, job_id: str):
         if not JOB_ID.fullmatch(job_id):
             return None
-        path = self.root / job_id / "result.json"
-        if not path.is_file():
-            return None
-        return json.loads(path.read_text(encoding="utf-8"))
+        return self.read_result(job_id)
 
     def loop(self):
         while not self.stop.is_set():
@@ -141,12 +178,13 @@ class JobQueue:
                 continue
             job_id = row["id"]
             output = self.root / job_id
+            result = None
             try:
-                scenario = validate_scenario(json.loads(row["scenario_json"]))
-                if scenario_sha256(scenario) != row["scenario_sha256"]:
+                scenario = self.validate_config(json.loads(row["scenario_json"]))
+                if self.config_digest(scenario) != row["scenario_sha256"]:
                     raise RuntimeError("scenario_hash_changed_before_execution")
-                result = run_configured_case(output / "workflow.sqlite3", output, scenario, lease_seconds=0.8)
-                if result["scenario_sha256"] != row["scenario_sha256"]:
+                result = self.run_case(output, scenario)
+                if self.result_digest(result) != row["scenario_sha256"]:
                     raise RuntimeError("scenario_hash_changed_before_execution")
                 status = result["qa"]["qa_status"]
                 state = "SUCCEEDED" if status == "PASS" else "BLOCKED" if status in {"FAIL", "UNKNOWN"} else "ERROR"
@@ -158,8 +196,7 @@ class JobQueue:
                                                                     "exception_type": type(exc).__name__}) + "\n",
                                                             encoding="utf-8")
             with self.connect() as db:
-                db.execute("UPDATE job SET state=?,error_code=?,updated=? WHERE id=?",
-                           (state, error, time.time(), job_id))
+                self.finish_job(db, row, result, state, error)
 
     def close(self):
         self.stop.set()
@@ -170,9 +207,10 @@ class JobQueue:
         self.lockfile.close()
 
 
-def create_server(root: Path, port: int = 8892):
-    queue = JobQueue(root)
-    page = (Path(__file__).parent / "p3_workbench.html").read_bytes()
+def create_server(root: Path, port: int = 8892, *, queue_type=JobQueue,
+                  page_name="p3_workbench.html", health_mode="p3-configured-synthetic-only"):
+    page = (Path(__file__).parent / page_name).read_bytes()
+    queue = queue_type(root)
 
     class Handler(BaseHTTPRequestHandler):
         def host(self):
@@ -180,6 +218,9 @@ def create_server(root: Path, port: int = 8892):
             if len(values) != 1:
                 return None
             value = values[0].lower().strip()
+            match = re.fullmatch(r"(?:localhost|127\.0\.0\.1):([0-9]{1,5})", value)
+            if not match or not 1 <= int(match.group(1)) <= 65535:
+                return None
             allowed = {f"localhost:{self.server.server_port}", f"127.0.0.1:{self.server.server_port}"}
             return value if value in allowed else None
 
@@ -197,7 +238,7 @@ def create_server(root: Path, port: int = 8892):
 
         def reject(self, status: int, code: str):
             lengths = self.headers.get_all("Content-Length", [])
-            if len(lengths) == 1 and lengths[0].isdigit() and 0 < int(lengths[0]) <= 4096 and not self.headers.get("Transfer-Encoding"):
+            if len(lengths) == 1 and re.fullmatch(r"[0-9]{1,4}", lengths[0]) and 0 < int(lengths[0]) <= 4096 and not self.headers.get("Transfer-Encoding"):
                 try:
                     self.connection.settimeout(2)
                     self.rfile.read(int(lengths[0]))
@@ -212,7 +253,7 @@ def create_server(root: Path, port: int = 8892):
             if path == "/":
                 return self.send(200, page, "text/html; charset=utf-8")
             if path == "/health":
-                return self.send(200, {"status": "ok", "mode": "p3-configured-synthetic-only"})
+                return self.send(200, {"status": "ok", "mode": health_mode})
             if path == "/api/jobs":
                 return self.send(200, {"jobs": queue.list()})
             match = re.fullmatch(r"/api/jobs/([0-9a-f]{32})(/evidence)?", path)
@@ -232,7 +273,7 @@ def create_server(root: Path, port: int = 8892):
             if self.headers.get_all("Content-Type", []) != ["application/json"] or self.headers.get("Transfer-Encoding"):
                 return self.reject(415, "json_required")
             lengths = self.headers.get_all("Content-Length", [])
-            if len(lengths) != 1 or not lengths[0].isdigit() or not 1 <= int(lengths[0]) <= 4096:
+            if len(lengths) != 1 or not re.fullmatch(r"[0-9]{1,4}", lengths[0]) or not 1 <= int(lengths[0]) <= 4096:
                 return self.reject(400, "invalid_length")
             try:
                 self.connection.settimeout(2)
@@ -243,13 +284,12 @@ def create_server(root: Path, port: int = 8892):
                 if type(payload) is not dict or set(payload) != {"request_id", "scenario"}:
                     raise ValueError("request_fields_invalid")
                 job, created = queue.create(payload["scenario"], payload["request_id"])
-                return self.send(201 if created else 200, {"id": job["id"], "state": job["state"], "created": created,
-                                                           "scenario_sha256": job["scenario_sha256"]})
+                return self.send(201 if created else 200, queue.submission_response(job, created))
             except QueueConflict:
                 return self.send(409, {"error": "request_id_conflict"})
             except QueueFull:
                 return self.send(429, {"error": "queue_full"})
-            except (ValueError, TypeError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+            except (ValueError, TypeError, UnicodeDecodeError, json.JSONDecodeError, RecursionError) as exc:
                 code = str(exc) if str(exc).startswith("scenario_") or str(exc).startswith("request_") else "invalid_scenario"
                 return self.send(400, {"error": code})
             except OSError:

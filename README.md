@@ -110,3 +110,7 @@ The `platform/` directory adds a durable synthetic-task scheduler and developer 
 ## Latest P4 reliability workbench
 
 The [platform documentation](platform/README.md) includes a one-command local startup, fixed normal and deliberately faulty examples, bounded custom inputs, actionable results and independently checked execution evidence. P4 retains the root V5 engine and the existing public synthetic fixtures. It is a local synthetic prototype, not an arbitrary Agent or production reliability platform.
+
+## Registered two-target recovery workbench
+
+The [latest reliability platform](platform/README.md) adds a real local panel and CLI for two registered synthetic targets (reservation and order/inventory ledger), with a common process-recovery engine, target-specific independent QA and bound run evidence. It preserves the prior V5/P4 entry points. See [acceptance and scope](docs/REGISTERED-TARGETS.md). This is not a general Agent or production reliability service.

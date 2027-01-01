@@ -11,6 +11,7 @@ import urllib.request
 from pathlib import Path
 
 from .store import Store
+from .order_target import SKU as ORDER_SKU, PRICE as ORDER_PRICE, order_policy, validate_order_response, IDENTITY as ORDER_IDENTITY
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -123,6 +124,42 @@ def _perform(task: dict, store: Store, worker_id: str, fence: int,
         if not store.complete_effect(worker_id, task["task_id"], fence, effect["effect_id"], response):
             raise RuntimeError("lease lost while committing effect receipt")
         return _validate_response(kind, data, response)
+    if kind == "order_policy":
+        return order_policy(data)
+    if kind in {"order_stock_read", "order_commit"}:
+        import re
+        parsed = urllib.parse.urlsplit(data["base_url"])
+        if (parsed.scheme != "http" or parsed.hostname != "127.0.0.1" or parsed.port is None
+                or parsed.username or parsed.password or parsed.path or parsed.query or parsed.fragment
+                or data.get("sku") != ORDER_SKU or data.get("target_id") != "order_inventory_v1"
+                or not ORDER_IDENTITY.fullmatch(data["scope"]) or data.get("mode") not in {"normal","faulty"}
+                or not re.fullmatch("[0-9a-f]{64}",data["scenario_sha256"])):
+            raise ValueError("invalid registered order input")
+        scope=data["scope"];call=data["tool_call_id"]
+        if kind == "order_stock_read":
+            if call not in {f"before-{scope}",f"after-{scope}"}:
+                raise ValueError("invalid order read identity")
+            return validate_order_response(kind,data,_local_request(data["base_url"],data["mode"],"/stock","GET",scope,call))
+        if (call != f"checkout-{scope}" or data["idempotency_key"] != call
+                or type(data.get("quantity")) is not int or not 1<=data["quantity"]<=8
+                or type(data.get("unit_price")) is not int or data["unit_price"]!=ORDER_PRICE):
+            raise ValueError("invalid order commit identity or payload")
+        request_body={"sku":ORDER_SKU,"quantity":data["quantity"],"unit_price":ORDER_PRICE}
+        effect=store.prepare_effect(worker_id,task["task_id"],fence,call,{"mode":data["mode"],**request_body})
+        if effect["state"]=="COMMITTED":
+            return validate_order_response(kind,data,effect["result"])
+        response=_local_request(data["base_url"],data["mode"],"/checkout","POST",scope,call,request_body)
+        if pause_after_response_marker:
+            marker=Path(pause_after_response_marker);marker.parent.mkdir(parents=True,exist_ok=True)
+            marker.write_text(json.dumps({"worker_id":worker_id,"status":response["http_status"],"effect":"target responded; local effect receipt not committed"}),encoding="utf8")
+            threading.Event().wait()
+        # A valid business receipt is required before recording COMMITTED.
+        # The intentionally killed first worker records only a PREPARED effect;
+        # a surviving worker receiving an ambiguous 503 fails closed.
+        validated=validate_order_response(kind,data,response)
+        if not store.complete_effect(worker_id,task["task_id"],fence,effect["effect_id"],validated):
+            raise RuntimeError("lease lost while committing order effect receipt")
+        return validated
     raise ValueError("unsupported task kind")
 
 

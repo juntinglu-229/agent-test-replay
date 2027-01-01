@@ -1,3 +1,44 @@
+# Registered two-target reliability workbench
+
+The newest local workbench exercises two **fixed synthetic targets** with a shared durable recovery engine: reservation capacity and an order/inventory ledger. Select a normal or deliberately faulty control, or bounded integer stock/capacity and quantity (1 to 8). Each explicit submit starts an actual separate run; history is read-only selection. It keeps the P4 reservation workbench and V5 Replay engine intact.
+
+## Start the two-target panel
+
+Python 3.11+. From repository root, install dependencies and launch:
+
+```powershell
+python -m pip install -r requirements-test.txt -r platform/requirements-test.txt
+cd platform
+$env:PYTHONPATH='src'; python -m agent_reliability_poc.registered_workbench --port 8893 --data data/registered-panel
+```
+
+Open http://127.0.0.1:8893/ locally. Use a fresh or matching registered-panel data directory (not the old P4 directory); an occupied port must not displace another service. Ctrl+C stops this instance. No model key, real order, remote target or arbitrary workflow is accepted.
+
+## Reproduce the controlled recovery and verification
+
+From platform/ (unique output directories each time):
+
+```powershell
+$env:PYTHONPATH='src'
+python -m agent_reliability_poc.registered_targets run --target order_inventory_v1 --mode faulty --limit 8 --quantity 3 --out evidence/registered-fault-new
+python -m agent_reliability_poc.registered_targets matrix --out evidence/registered-matrix-new
+python -m pytest -q
+python -m pip install -r requirements-browser.txt
+python -m playwright install chromium
+python scripts/registered_panel_browser_acceptance.py --out evidence/registered-browser-new
+python scripts/registered_panel_race_acceptance.py --out evidence/registered-race-new
+```
+
+The optional browser scripts accept `--browser-executable` for an installed Chromium-compatible executable. Original P4 remains available below. The eight-scenario matrix actually terminates a worker after commit/ACK-loss HTTP503, checks live state before retry, performs a lease/fence takeover and checks target-specific current-run QA. Under-capacity order fault (stock 8, quantity 3) sells 6, remaining stock 2, synthetic ledger 42, and is blocked for retry idempotency rather than overflow. A surviving order worker receiving ambiguous 503 fails closed and leaves a PREPARED receipt.
+
+The order checker independently reads live stock, confirmed orders and ledger from the same synthetic scope. The transactional Store gate recomputes submitted observations against durable records, not a signed or independent fresh-source attestation. The registered queue atomically binds job ID to run ID and entire result SHA before final status, verifies the actual per-job SQLite DB, and rejects stale or mismatched evidence. Browser view generations and request/config digest binding prevent delayed history or malformed responses from replacing the current result. This is a trusted local development prototype, not a security guarantee against malicious edits to all local state.
+
+**Actual accepted Windows candidate:** 205 platform tests (including 157 prior P3/P4 tests), 69 root V5 tests, 15 real new panel browser operations, six real delayed-response/identity controls, and 23 preserved P4 browser operations. The fixed eight-case matrix had four normal QA passes and four deliberately faulty blocks. See [registration and acceptance notes](../docs/REGISTERED-TARGETS.md) for exact scope, retained negative results and limitations. Runtime logs, databases and screenshots are intentionally excluded.
+
+Oversize declared HTTP body above 4096 bytes is rejected before reading; an actively sending Windows client may receive HTTP400 or fail-closed connection abort. Deep JSON must still receive HTTP400. Actual symlink creation was denied by Windows privilege (1314), so that runtime branch is unverified; invalid-path/containment guards are tested/reviewed. Linux runtime, arbitrary agents, production reliability, other crash windows, cryptographic evidence and general exactly-once are unverified.
+
+---
+
 # P4 First-use reliability workbench
 
 P4 is the latest product flow of the P3 configured reservation workbench. It starts real, separate synthetic jobs: choose a normal control or deliberately faulty retry, or select a capacity/quantity from 1 to 8 with quantity <= capacity. The default view explains the result, including a fault that duplicates a reservation without exceeding capacity; QA evidence and history can be opened separately. No real orders, arbitrary agent imports or model APIs are involved.

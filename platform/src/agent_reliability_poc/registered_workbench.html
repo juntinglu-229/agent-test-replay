@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Agent Reliability | 双目标工作台</title>
+<style>
+:root{font:16px/1.55 "Segoe UI","Microsoft YaHei",sans-serif;color:#182536;background:#f2f6f7}*{box-sizing:border-box}body{margin:0}header{background:#153d43;color:#fff;padding:14px max(20px,calc((100% - 1080px)/2));display:flex;justify-content:space-between;align-items:center;gap:15px}header strong{font-weight:750}#connection{font-size:13px;color:#d5eeea}.wrap{max-width:1080px;margin:24px auto;padding:0 16px}h1{font-size:30px;line-height:1.25;margin:6px 0 10px}h2{font-size:20px;margin:4px 0 12px}p{color:#536675;margin:5px 0 13px}.eyebrow{font-size:13px;letter-spacing:.06em;color:#39717a;font-weight:700}.hero{margin:0 0 18px}.card{padding:18px;border:1px solid #d9e3e6;border-radius:12px;background:#fff;box-shadow:0 3px 14px #173a4410;min-width:0}.grid{display:grid;grid-template-columns:minmax(285px,.95fr) minmax(340px,1.05fr);align-items:start;gap:15px}.wide{grid-column:1/-1}.fields{display:grid;grid-template-columns:1fr 1fr;gap:10px}label{display:block;margin:11px 0 5px;font-weight:650}.hint{font-size:13px;color:#61747c}input,select{width:100%;min-height:44px;padding:8px 10px;border:1px solid #9bb0b7;border-radius:7px;background:#fff;color:#253848;font:inherit}button{min-height:44px;padding:9px 13px;border:0;border-radius:7px;background:#176d72;color:#fff;font:inherit;font-weight:650;cursor:pointer}button.secondary{background:#e5eff0;color:#194b51}button.fault{background:#a44829}button:disabled{opacity:.5;cursor:not-allowed}button:hover:not(:disabled){filter:brightness(.96)}:focus-visible{outline:3px solid #edaa43;outline-offset:3px}.actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:13px}.rules{background:#eef6f4;padding:12px;border-left:4px solid #176d72;border-radius:6px;margin-top:12px}.status{display:inline-block;padding:3px 10px;border-radius:20px;background:#edf2f4;font-weight:700}.status.SUCCEEDED{background:#d9f4e3;color:#176338}.status.BLOCKED{background:#ffebd9;color:#8d3e13}.status.ERROR,.status.INTERRUPTED{background:#ffe0e3;color:#8d1d2a}.metric{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:12px 0}.metric>div{border-radius:8px;background:#f1f6f6;padding:10px;min-width:0}.metric span{font-size:13px;color:#536675;display:block}.metric b{font-size:22px;color:#224a50}.notice{padding:10px;border-radius:7px;background:#fff5df;color:#634600;margin-top:10px;white-space:pre-wrap;overflow-wrap:anywhere}.failure{background:#fff0eb;color:#7d321c}.hash{font:12px Consolas,monospace;color:#52646c;overflow-wrap:anywhere}.task{display:flex;justify-content:space-between;gap:10px;background:#f5f8f8;border-radius:7px;padding:8px;margin:6px 0;font-size:13px}.history button{display:flex;justify-content:space-between;text-align:left;width:100%;margin-top:7px;gap:10px;background:#f0f5f5;color:#24454a}.history button span:first-child{overflow-wrap:anywhere}.hidden,[hidden]{display:none!important}details{margin-top:12px;border-top:1px solid #dbe6e5;padding-top:10px}summary{cursor:pointer;font-weight:650;color:#194b51}pre{max-height:360px;overflow:auto;background:#12252d;border-radius:8px;color:#e4f3f3;padding:12px;font-size:12px;white-space:pre-wrap;overflow-wrap:anywhere}.fine{font-size:13px;color:#52646c}#view-label{font-size:13px;color:#39717a;font-weight:700}.title-line{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}@media(max-width:760px){.grid{grid-template-columns:minmax(0,1fr)}.wrap{margin:14px auto;padding:0 12px}header{padding:12px}h1{font-size:24px}.card{padding:14px}.actions button{flex:1 1 100%}.fields,.metric{grid-template-columns:1fr 1fr}header strong{font-size:14px}}@media(max-width:350px){.fields,.metric{grid-template-columns:1fr}}
+</style></head>
+<body><header><strong>AGENT RELIABILITY · STAGE 1</strong><span id="connection" role="status">检查本地服务…</span></header>
+<main class="wrap"><section class="hero"><div class="eyebrow">本地合成验证 · 双目标适配器</div><h1>在重试中守住业务一致性</h1><p>模拟一次真实的提交后应答丢失和 Worker 中断。共用执行与恢复内核，由每种目标的独立 QA 检查当前 Run，不读取预制结果。</p></section>
+<div class="grid"><section class="card"><div class="eyebrow">01 · 选择目标并运行</div><h2>有限实验配置</h2><form id="scenario-form"><label for="target">注册目标</label><select id="target"><option value="reservation_v1">预约容量 · Reservation</option><option value="order_inventory_v1">订单库存与账本 · Order</option></select>
+<div id="target-rules" class="rules" aria-live="polite"></div>
+<div class="actions"><button id="preset-normal" type="button">运行正常示例</button><button id="preset-faulty" class="fault" type="button">运行故障示例</button></div>
+<details id="config-panel"><summary>自定义有限参数</summary><label for="mode">合成行为</label><select id="mode"><option value="normal">正常 · 幂等重试</option><option value="faulty">故障 · 刻意重复一次</option></select><div class="fields"><div><label for="limit">容量 / 库存 (1–8)</label><input id="limit" type="number" min="1" max="8" step="1" value="8" required></div><div><label for="quantity">请求数量 (1–容量)</label><input id="quantity" type="number" min="1" max="8" step="1" value="3" required></div></div><label for="name">实验名称</label><input id="name" maxlength="50" value="自定义合成实验" required autocomplete="off"><div class="actions"><button id="submit" type="submit">验证并运行</button></div></details>
+<div id="notice" class="notice hidden" role="alert"></div><button id="retry" class="secondary hidden" type="button">重试同一请求 / 状态</button></form><p class="fine">只支持两个固定目标及整数参数。无外部 URL、脚本、任意命令或真实订单。</p></section>
+<section class="card" aria-live="polite"><div class="title-line"><span id="view-label">当前执行 · 尚未启动</span><span id="state" class="status">等待开始</span></div><h2 id="run-title">选择上方的一个实验</h2><p id="message">运行结果会显示在这里。历史记录只在你主动选择时查看。</p>
+<div class="metric"><div><span>独立 QA</span><b id="qa">—</b></div><div><span>实际观察数量</span><b id="units">—</b></div></div><p id="run-id" class="hash"></p><div id="failure" class="notice failure hidden"></div><details id="technical" hidden><summary>技术证据 · 所选 Run JSON</summary><div id="tasks"></div><pre id="evidence">展开后读取当前 Run 的真实证据…</pre></details></section>
+<section class="card wide history"><div class="eyebrow">02 · 历史记录</div><h2>独立 Run 历史</h2><p class="hint">选择历史记录不会启动新任务。每次明确执行创建新的独立合成范围。</p><button id="refresh" class="secondary" type="button">刷新历史</button><div id="history"></div></section></div></main>
+<script>
+'use strict';
+const $=id=>document.getElementById(id), terminal=new Set(['SUCCEEDED','BLOCKED','ERROR','INTERRUPTED']);
+const names={reservation_v1:'预约容量',order_inventory_v1:'订单库存与账本'};
+const descriptions={reservation_v1:'容量上限与预约幂等：同一调用重试不能创建额外预约。',order_inventory_v1:'库存守恒、订单身份与账本对账：同一结算重试不能重复扣库存或记账。合成单价固定 7。'};
+const reasons={'actual-run:capacity-exceeded|inventory-after':'实际预约超过容量上限','actual-run:reservation-quantity-exceeded|inventory-after':'实际预约数量超过本次请求','actual-run:retry-idempotency-violation|reserve-retry':'预约重试产生重复副作用','order:negative-stock|checkout':'订单导致库存为负','order:stock-conservation|checkout':'库存与已售数量无法守恒','order:ledger-reconciliation|checkout':'订单与账本对账不一致','order:retry-idempotency-violation|checkout':'重试产生额外订单、库存扣减或账本记账'};
+let activeId=null,activeExpected=null,displayedId=null,displayedExpected=null,pending=null,busy=false,view='current',pollingId=null,viewEpoch=0,historyEpoch=0;
+function txt(tag,value,cls){const node=document.createElement(tag);node.textContent=String(value);if(cls)node.className=cls;return node}
+function notice(message,retry=false){$('notice').textContent=message;$('notice').classList.toggle('hidden',!message);$('retry').classList.toggle('hidden',!retry)}
+function setBusy(value){busy=value;for(const id of ['target','mode','limit','quantity','name','submit','preset-normal','preset-faulty','refresh'])$(id).disabled=value;for(const b of $('history').querySelectorAll('button'))b.disabled=value}
+async function api(path,opts){const r=await fetch(path,opts);let d;try{d=await r.json()}catch(e){throw new Error('响应无法读取')};if(!r.ok){const e=new Error(d.error||('HTTP '+r.status));e.status=r.status;throw e}return d}
+function configCanonical(scenario){if(!scenario||typeof scenario!=='object')throw new Error('缺少配置');return JSON.stringify(Object.fromEntries(Object.keys(scenario).sort().map(k=>[k,scenario[k]])))}
+async function configDigest(scenario){const buf=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(configCanonical(scenario)));return Array.from(new Uint8Array(buf),b=>b.toString(16).padStart(2,'0')).join('')}
+function expectedJob(j,expected){return j&&j.id===expected.id&&j.request_id===expected.request_id&&j.scenario_sha256===expected.digest&&configCanonical(j.scenario)===expected.config}
+function clearTechnical(){const t=$('technical');t.open=false;t.hidden=true;$('evidence').textContent='展开后读取当前 Run 的真实证据…';$('tasks').replaceChildren()}
+function render(j,source,expected){
+ if(displayedId!==j.id)clearTechnical();displayedId=j.id;displayedExpected={...expected,run_id:j.run_id};view=source;
+ $('view-label').textContent=source==='history'?'历史记录 · 非新执行':'当前执行 · '+(terminal.has(j.state)?'已结束':'正在运行');
+ $('run-title').textContent=(names[j.scenario.target]||'未知目标')+' / '+j.scenario.name;
+ $('state').textContent=j.state;$('state').className='status '+j.state;
+ $('qa').textContent=j.qa_status||'—';$('units').textContent=Number.isInteger(j.units)?String(j.units):'—';
+ $('run-id').textContent=j.run_id?'Run '+j.run_id:'Job '+j.id;
+ const status=j.state;
+ $('message').textContent=status==='SUCCEEDED'?'独立 QA 通过，当前 Run 的合成业务约束未被违反。':status==='BLOCKED'?'独立 QA 未通过，成功状态已被阻断。':status==='ERROR'?'本地执行或证据异常，未标记成功。':status==='INTERRUPTED'?'服务中断；旧执行不会自动恢复或假装成功。':'正在提交、等待 Worker 恢复并检查当前合成状态。';
+ if(terminal.has(status)&&j.expected_outcome_met===false)$('message').textContent+=' 实际结果与实验预期不一致。';
+ const fp=Array.isArray(j.fingerprint)?j.fingerprint:[];const details=fp.map(x=>(reasons[x]||'检测到未分类约束')+' ('+x+')');
+ if(j.checker_error)details.push('独立检查未能确认：'+j.checker_error);
+ if(j.error_code)details.push('执行错误：'+j.error_code);
+ if(fp.length&&Number.isInteger(j.units))details.push('实际观察 '+j.units+'，请求 '+j.scenario.quantity+'，上限 '+j.scenario.limit);
+ $('failure').textContent=details.join('\n');$('failure').classList.toggle('hidden',!details.length);
+ $('technical').hidden=!j.evidence_available;
+ const tasks=$('tasks');tasks.replaceChildren();for(const t of (j.tasks||[])){const row=txt('div','', 'task');row.append(txt('span',t.task_key+' · attempt '+t.attempt_count+' · fence '+t.fence),txt('span',t.status,'status'));tasks.append(row)}
+}
+async function history(){const generation=++historyEpoch;try{const response=await api('/api/jobs');if(generation!==historyEpoch)return;const h=$('history');h.replaceChildren();
+ for(const j of response.jobs){const b=document.createElement('button');b.type='button';b.className='secondary history-row';b.disabled=busy;b.append(txt('span',(names[j.scenario.target]||'未知目标')+' · '+j.scenario.name),txt('span',j.state,'status'));
+ b.addEventListener('click',async()=>{if(busy)return;const epoch=++viewEpoch;const expected={id:j.id,request_id:j.request_id,digest:j.scenario_sha256,config:configCanonical(j.scenario)};
+  try{if(await configDigest(j.scenario)!==expected.digest)throw new Error('历史配置摘要不一致');const selected=await api('/api/jobs/'+j.id);
+   if(epoch!==viewEpoch||busy)return;if(!expectedJob(selected,expected))throw new Error('历史响应身份不一致');render(selected,'history',expected)
+  }catch(e){if(epoch===viewEpoch&&!busy)notice('历史读取失败：'+e.message)}});h.append(b)}}catch(e){if(generation===historyEpoch)notice('历史读取失败：'+e.message)}
+}
+async function poll(id,epoch=viewEpoch){const expected=activeExpected;if(pollingId===id||activeId!==id||!expected||epoch!==viewEpoch)return;pollingId=id;
+ try{const j=await api('/api/jobs/'+id);if(epoch!==viewEpoch||activeId!==id)return;
+  if(!expectedJob(j,expected))throw new Error('当前 Run 请求或配置身份不一致');render(j,'current',expected);
+  if(terminal.has(j.state)){activeId=null;activeExpected=null;pending=null;setBusy(false);notice('');await history()}
+  else{setTimeout(()=>poll(id,epoch),300)}
+ }catch(e){if(epoch===viewEpoch&&activeId===id)notice('状态读取失败，保留当前任务：'+e.message,true)}finally{if(pollingId===id)pollingId=null}
+}
+async function sendPending(){if(!pending)return;const request=pending,epoch=viewEpoch;$('retry').classList.add('hidden');
+ try{const digest=await configDigest(request.scenario);if(epoch!==viewEpoch||pending!==request)return;
+  const d=await api('/api/jobs',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(request)});
+  if(epoch!==viewEpoch||pending!==request)return;
+  if(typeof d.id!=='string'||!(/^[0-9a-f]{32}$/).test(d.id)||d.request_id!==request.request_id||d.scenario_sha256!==digest)throw new Error('提交响应请求或配置身份不一致');
+  activeId=d.id;activeExpected={id:d.id,request_id:request.request_id,digest,config:configCanonical(request.scenario)};await poll(d.id,epoch)
+ }catch(e){if(epoch!==viewEpoch||pending!==request)return;
+  if(e.status&&[400,403,404,409,415].includes(e.status)){pending=null;activeId=null;activeExpected=null;setBusy(false);notice('请求被拒绝：'+e.message)}else notice('未确认请求是否已接收；重试会使用同一请求 ID：'+e.message,true)}
+}
+function start(scenario){if(busy)return;++viewEpoch;pending={request_id:crypto.randomUUID().replaceAll('-',''),scenario};activeId=null;activeExpected=null;displayedId=null;displayedExpected=null;clearTechnical();view='current';$('view-label').textContent='当前执行 · 提交中';$('state').textContent='提交中';$('state').className='status';$('run-title').textContent=names[scenario.target]+' / '+scenario.name;$('message').textContent='等待本地服务受理…';$('qa').textContent='—';$('units').textContent='—';$('run-id').textContent='';$('failure').classList.add('hidden');notice('');setBusy(true);sendPending()}
+function scenario(mode,limit,quantity,name){return {schema_version:1,target:$('target').value,name,mode,limit,quantity}}
+$('target').addEventListener('change',()=>$('target-rules').textContent=descriptions[$('target').value]);$('target-rules').textContent=descriptions[$('target').value];
+$('preset-normal').addEventListener('click',()=>start(scenario('normal',8,3,'固定正常示例')));$('preset-faulty').addEventListener('click',()=>start(scenario('faulty',8,3,'固定故障示例')));
+$('scenario-form').addEventListener('submit',e=>{e.preventDefault();if(busy)return;const limit=Number($('limit').value),quantity=Number($('quantity').value);if(!Number.isInteger(limit)||!Number.isInteger(quantity)||quantity<1||quantity>limit||limit>8){notice('请求数量必须为 1 到容量之间的整数。');return}start(scenario($('mode').value,limit,quantity,$('name').value))});
+$('retry').addEventListener('click',()=>{notice('');if(activeId)poll(activeId);else if(pending)sendPending()});$('refresh').addEventListener('click',history);
+$('technical').addEventListener('toggle',async()=>{if(!$('technical').open||!displayedId||!displayedExpected)return;const id=displayedId,epoch=viewEpoch,expected=displayedExpected;
+ try{const result=await api('/api/jobs/'+id+'/evidence');if(epoch!==viewEpoch||displayedId!==id||!$('technical').open)return;
+  if(result.run_id!==expected.run_id||result.registry_scenario_sha256!==expected.digest||configCanonical(result.scenario)!==expected.config)throw new Error('证据响应身份不一致');
+  $('evidence').textContent=JSON.stringify(result,null,2)}catch(e){if(epoch===viewEpoch&&displayedId===id&&$('technical').open)$('evidence').textContent='证据读取失败：'+e.message}
+});
+api('/health').then(d=>$('connection').textContent=d.mode==='stage1-registered-synthetic-only'?'● 双目标服务在线':'服务类型不匹配').catch(()=>$('connection').textContent='本地服务不可用');history();
+</script></body></html>

@@ -485,15 +485,21 @@ class Store:
             if result.get("run_id") != run_id:
                 db.rollback()
                 raise RuntimeError("QA result must be bound to the same run ID")
-            configured = run["workflow_id"] == "configured-synthetic-reservation"
-            p3_contract = contract_version == "p3-configured-current-run-v1"
-            if configured != p3_contract:
+            from .order_target import WORKFLOW as ORDER_WORKFLOW, CONTRACT as ORDER_CONTRACT
+            from .order_checker import validate_order_pass
+            exclusive = {"configured-synthetic-reservation": "p3-configured-current-run-v1", ORDER_WORKFLOW: ORDER_CONTRACT}
+            expected = exclusive.get(run["workflow_id"])
+            if ((expected is not None and contract_version != expected)
+                    or (expected is None and contract_version in exclusive.values())):
                 db.rollback()
                 raise RuntimeError("QA contract must match the configured workflow")
             if status == "PASS":
-                valid_pass = (_validate_pass_evidence(db, run_id, contract_version, result)
-                              if contract_version == QA_CONTRACT else
-                              _validate_p3_pass_evidence(db, run_id, contract_version, result))
+                if contract_version == ORDER_CONTRACT:
+                    valid_pass = validate_order_pass(db,run_id,contract_version,result)
+                elif contract_version == QA_CONTRACT:
+                    valid_pass = _validate_pass_evidence(db, run_id, contract_version, result)
+                else:
+                    valid_pass = _validate_p3_pass_evidence(db, run_id, contract_version, result)
                 if not valid_pass:
                     db.rollback()
                     raise RuntimeError("PASS requires valid run-bound checker evidence")
