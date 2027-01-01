@@ -105,4 +105,4 @@ V5 is a restricted, offline/local prototype. The generalization to arbitrary pro
 
 ## Reliability platform (separate local prototype)
 
-The `platform/` directory adds a durable synthetic-task scheduler and developer workbench on top of the unchanged Replay V5 engine. See [platform documentation](platform/README.md) for architecture, reproducibility and scope.
+The `platform/` directory adds a durable synthetic-task scheduler and developer workbench on top of the unchanged Replay V5 engine. P3 supports bounded configurable synthetic reservation scenarios with a current-run-specific QA gate; the earlier P2 fixed-fixture workflow remains available. See [platform documentation](platform/README.md) for architecture, reproducibility and scope.

@@ -1,3 +1,28 @@
+# P3 configured synthetic reservation workbench
+
+P3 extends the local reliability platform with bounded scenario configuration, rather than allowing arbitrary external APIs or executable workflows. Enter a scenario name, normal/faulty mode, capacity 1–8, and reservation quantity 1–capacity. The fixed invariants are capacity_not_exceeded and retry_is_idempotent. The UI shows the canonical configuration SHA-256 and the current run's result, history and actual evidence. Every explicit new run gets its own synthetic scope; identical request IDs and configurations deduplicate.
+
+```powershell
+cd platform
+$env:PYTHONPATH='src'
+python -m agent_reliability_poc.p3_workbench --port 8892 --data data/p3-workbench
+```
+
+Visit `http://127.0.0.1:8892/` locally. P3 uses an independent, bounded loopback target, real worker processes and persisted task/lease/fence/effect evidence. A controlled interruption occurs after the target commits and returns HTTP 503. Normal targets reuse the same call; deliberately faulty targets duplicate it. The current-run independent checker reads the same synthetic scope and checks the actual reservation and inventory against the durable operation identity and scenario. **P3 does not use the P2 fixed V5 fixture as its QA gate**: that fixture remains separately available for the predecessor. The configured workflow has an exclusive versioned QA contract; no stale/fixed fixture may mark it successful. A matching configuration digest is checked before target execution and is bound to current run evidence. False, missing or contradictory evidence is not PASS.
+
+Reproduce the eight-case matrix from `platform/` (unique output directory):
+
+```powershell
+python scripts/p3_run_matrix.py --out evidence/p3-matrix-new
+python scripts/p3_browser_acceptance.py --out evidence/p3-browser-new
+```
+
+The browser script accepts optional `--browser-executable`; see preceding installation instructions below. In the accepted native controlled matrix, four normal cases passed and four deliberately faulty cases were blocked. Capacity 8, quantity 3 faulty produced reserved=6, below capacity but a genuine retry-idempotency violation; capacity overflow is a separate predicate. No external requests, real orders or paid models are used. The publication candidate strengthens configuration-before-execution, workflow-contract isolation, strict numeric types and bounded target HTTP boundaries. Use a unique data directory separate from P2.
+
+This is still a single-machine synthetic prototype; no arbitrary workflow import, production security, production recovery rate or general exactly-once claims. The V5 root engine and predecessor P2 remain available. The P3 development archive contains no public raw runtime data; the repository carries only code, synthetic inputs, tests and concise scope/metrics.
+
+---
+
 # Agent Reliability Platform
 
 A local developer-facing prototype that executes typed synthetic task DAGs with durable state, process leases and independent QA. It reuses the existing root Agent Test Replay V5 engine rather than replacing it.
@@ -54,3 +79,7 @@ Only predefined local synthetic reservation examples; no general workflow import
 ### Publication verification
 
 The publication candidate was tested in an independent Windows checkout with the existing pinned local dependencies (Python 3.11, pytest 8.3.4). Root V5: **69/69 tests passed (167.80 s)**. Platform after canonical source verification and raw fixture portability checks: **113/113 tests passed (100.46 s)**. An independent local Chromium-compatible browser developer regression performed **20 interactions at three viewport sizes** with four actual synthetic workflows and zero page errors. The additional test checks equivalent LF/CRLF source checkouts, substantive source changes, omitted/extra source paths and raw-fixture byte changes. Only source, synthetic fixtures, tests and reproduction instructions are published; raw local execution records stay local. No Linux runtime claim.
+
+### P3 publication verification
+
+The independently prepared Windows release checkout passed the unchanged root V5 suite (**69/69, 163.90 s**), the complete platform suite (**157/157, 133.39 s**, including the predecessor, canonical-source/fixture checks and thirteen additional P3 safety controls), eight real configured cases (four PASS/SUCCEEDED, four FAIL/BLOCKED), a 20-interaction real local Edge developer regression (two independent runs, zero page errors), and CLI health/UI entrypoint smoke. The P3 configuration hash is checked before execution and exclusive current-run QA is enforced; deliberately inconsistent data, forged numeric booleans, stale P2 contract, unsafe origins, malformed JSON and target read timeouts are tested. These are controlled synthetic local results, not a production benchmark. Runtime evidence stays outside the public repository; Linux runtime has not been tested.

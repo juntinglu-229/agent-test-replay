@@ -172,6 +172,63 @@ def _validate_pass_evidence(db, run_id: str, contract_version: str, result: dict
         return False
 
 
+def _validate_p3_pass_evidence(db, run_id: str, contract_version: str, result: dict) -> bool:
+    """Validate configured current-run evidence, never the P2 fixed fixture contract."""
+    try:
+        from .p3_config import scenario_sha256, validate_scenario
+        if contract_version != "p3-configured-current-run-v1" or type(result) is not dict:
+            return False
+        if set(result) != {"run_id", "scenario_sha256", "scenario", "contract_version", "qa_status", "checks"}:
+            return False
+        config = validate_scenario(result["scenario"]); digest = scenario_sha256(config)
+        if (result["run_id"] != run_id or result["scenario_sha256"] != digest
+                or result["contract_version"] != contract_version or result["qa_status"] != "PASS"):
+            return False
+        checks = result["checks"]
+        if type(checks) is not dict or set(checks) != {"actual_run_evidence"}:return False
+        actual = checks["actual_run_evidence"]
+        if (type(actual) is not dict or actual.get("qa_status") != "PASS" or actual.get("run_id") != run_id
+                or actual.get("contract_version") != "actual-run-evidence-v1" or actual.get("target") != "current_run_live_synthetic_state"
+                or actual.get("scenario_binding_verified") is not True or actual.get("scenario_sha256") != digest):return False
+        actual_checks=actual.get("checks")
+        if type(actual_checks) is not dict or set(actual_checks)!=_QA_ACTUAL_CHECKS or any(v is not True for v in actual_checks.values()):return False
+        obs=actual["observed"]
+        if type(obs) is not dict or set(obs)!={"scope","tool_call_id","reservation_id","reservation","inventory","attempt_fences","effect_count_for_reserve"}:return False
+        if (type(obs["attempt_fences"]) is not list or len(obs["attempt_fences"])!=2 or any(type(x) is not int for x in obs["attempt_fences"])
+                or obs["attempt_fences"]!=[1,2] or type(obs["effect_count_for_reserve"]) is not int or obs["effect_count_for_reserve"]!=1):return False
+        rows={row["task_key"]:row for row in db.execute("SELECT * FROM task WHERE run_id=?",(run_id,))}
+        if set(rows)!={"policy","inventory_before","reserve","inventory_after"}:return False
+        inputs={k:json.loads(row["input_json"]) for k,row in rows.items()};results={k:json.loads(row["result_json"]) for k,row in rows.items()}
+        if any(i.get("scenario_sha256")!=digest or i.get("scenario_name")!=config["name"] for i in inputs.values()):return False
+        pi,bi,ri,ai=(inputs[k] for k in ("policy","inventory_before","reserve","inventory_after"));pr,br,rr,ar=(results[k] for k in ("policy","inventory_before","reserve","inventory_after"))
+        capacity,quantity,mode=config["capacity"],config["quantity"],config["mode"];scope=ri["scope"];sku=ri["sku"];call=ri["tool_call_id"]
+        if (type(pi.get("capacity")) is not int or pi["capacity"]!=capacity or type(pi.get("quantity")) is not int or pi["quantity"]!=quantity
+                or type(ri.get("quantity")) is not int or ri["quantity"]!=quantity or not isinstance(scope,str) or not scope or sku!="synthetic-slot"
+                or not (ri["mode"]==bi["mode"]==ai["mode"]==mode) or not (ri["base_url"]==bi["base_url"]==ai["base_url"])
+                or not (scope==bi["scope"]==ai["scope"]==obs["scope"]) or not (call==ri["idempotency_key"]==obs["tool_call_id"]==f"reserve-{scope}")
+                or bi["tool_call_id"]!=f"inventory-before-{scope}" or ai["tool_call_id"]!=f"inventory-after-{scope}" or bi["sku"]!=sku or ai["sku"]!=sku
+                or not isinstance(pi["rule_version"],str) or not pi["rule_version"]
+                or _json(pr)!=_json({"allowed":True,"capacity":capacity,"quantity":quantity,"rule_version":pi["rule_version"]})):return False
+        inventory={"sku":sku,"capacity":capacity,"reserved":quantity,"available":capacity-quantity}
+        if (_json(br)!=_json({"http_status":200,"body":{"sku":sku,"capacity":capacity,"reserved":0,"available":capacity}})
+                or _json(ar)!=_json({"http_status":200,"body":inventory}) or _json(obs["inventory"])!=_json(inventory)):return False
+        rid=obs["reservation_id"]
+        if not isinstance(rid,str) or not rid:return False
+        if (_json(rr)!=_json({"http_status":200,"body":{"id":rid,"sku":sku,"quantity":quantity,"reused":True}})
+                or _json(obs["reservation"])!=_json({"id":rid,"sku":sku,"quantity":quantity,"status":"held","tool_call_id":call})):return False
+        effects=db.execute("SELECT * FROM effect WHERE run_id=? AND task_id=?",(run_id,rows["reserve"]["task_id"])).fetchall()
+        if (len(effects)!=1 or effects[0]["state"]!="COMMITTED" or effects[0]["idempotency_key"]!=call
+                or _json(json.loads(effects[0]["request_json"]))!=_json({"mode":mode,"sku":sku,"quantity":quantity})
+                or _json(json.loads(effects[0]["result_json"]))!=_json(rr)):return False
+        for key,row in rows.items():
+            count=2 if key=="reserve" else 1;attempts=db.execute("SELECT * FROM attempt WHERE task_id=? ORDER BY attempt_no",(row["task_id"],)).fetchall()
+            if (len(attempts)!=count or row["fence"]!=count or row["attempt_count"]!=count or [a["fence"] for a in attempts]!=list(range(1,count+1))
+                    or [a["attempt_no"] for a in attempts]!=list(range(1,count+1)) or [a["status"] for a in attempts]!=["LEASE_EXPIRED"]*(count-1)+["SUCCEEDED"]
+                    or any(a["result_json"] is not None for a in attempts[:-1]) or _json(json.loads(attempts[-1]["result_json"]))!=_json(results[key])):return False
+        return True
+    except (ImportError,KeyError,TypeError,ValueError,IndexError,AttributeError):return False
+
+
 class Store:
     def __init__(self, path: str | Path):
         self.path = Path(path)
@@ -411,7 +468,7 @@ class Store:
         qa_id, now = str(uuid4()), time.time()
         with self._connect() as db:
             db.execute("BEGIN IMMEDIATE")
-            run = db.execute("SELECT status FROM run WHERE run_id=?", (run_id,)).fetchone()
+            run = db.execute("SELECT status,workflow_id FROM run WHERE run_id=?", (run_id,)).fetchone()
             if run is None:
                 db.rollback()
                 raise KeyError("unknown run")
@@ -428,9 +485,18 @@ class Store:
             if result.get("run_id") != run_id:
                 db.rollback()
                 raise RuntimeError("QA result must be bound to the same run ID")
-            if status == "PASS" and not _validate_pass_evidence(db, run_id, contract_version, result):
+            configured = run["workflow_id"] == "configured-synthetic-reservation"
+            p3_contract = contract_version == "p3-configured-current-run-v1"
+            if configured != p3_contract:
                 db.rollback()
-                raise RuntimeError("PASS requires valid combined checker evidence bound to this run")
+                raise RuntimeError("QA contract must match the configured workflow")
+            if status == "PASS":
+                valid_pass = (_validate_pass_evidence(db, run_id, contract_version, result)
+                              if contract_version == QA_CONTRACT else
+                              _validate_p3_pass_evidence(db, run_id, contract_version, result))
+                if not valid_pass:
+                    db.rollback()
+                    raise RuntimeError("PASS requires valid run-bound checker evidence")
             db.execute("INSERT INTO qa_result VALUES (?,?,?,?,?,?)", (qa_id, run_id, contract_version, status, _json(result), now))
             final = "SUCCEEDED" if status == "PASS" else "BLOCKED"
             db.execute("UPDATE run SET status=?,updated_at=? WHERE run_id=?", (final, now, run_id))

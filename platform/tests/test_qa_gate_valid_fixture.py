@@ -8,17 +8,21 @@ from agent_reliability_poc.store import Store, QA_CONTRACT
 from agent_reliability_poc.workflow import make_reservation_tasks
 
 
-def valid_gate_fixture(store, base_url="http://127.0.0.1:8765"):
+def valid_gate_fixture(store, base_url="http://127.0.0.1:8765", scenario=None):
     # Only the synthetic unit fixture advances a controlled module-local clock.
     # The real process/lease benchmark remains on actual wall time.
     tick = [time.time() - 0.25]
     with patch.object(store_module, "time", SimpleNamespace(time=lambda: tick[0])):
-        return _valid_gate_fixture(store, base_url, tick)
+        return _valid_gate_fixture(store, base_url, tick, scenario)
 
 
-def _valid_gate_fixture(store, base_url, tick):
+def _valid_gate_fixture(store, base_url, tick, scenario):
     scope = "gate-valid-scope"
-    run_id = store.create_run("synthetic-reservation-retry", "1", make_reservation_tasks("normal", base_url, scope))
+    if scenario is None:
+        run_id=store.create_run("synthetic-reservation-retry","1",make_reservation_tasks("normal",base_url,scope))
+    else:
+        from agent_reliability_poc.p3_config import scenario_sha256
+        run_id=store.create_run("configured-synthetic-reservation","1",make_reservation_tasks("normal",base_url,scope,scenario_name=scenario["name"],scenario_sha256=scenario_sha256(scenario)))
     before={"http_status":200,"body":{"sku":"synthetic-slot","capacity":1,"reserved":0,"available":1}}
     after={"http_status":200,"body":{"sku":"synthetic-slot","capacity":1,"reserved":1,"available":0}}
     result={"http_status":200,"body":{"id":"r-1","sku":"synthetic-slot","quantity":1,"reused":True}}

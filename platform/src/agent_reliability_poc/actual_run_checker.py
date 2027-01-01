@@ -163,6 +163,10 @@ def check_actual_run(run: dict, mode_base_url: str) -> dict:
             if inventory["reserved"]>br["body"]["reserved"]+quantity:
                 fingerprint.append("actual-run:reservation-quantity-exceeded|inventory-after")
             return {**result,"qa_status":"FAIL","fingerprint":fingerprint}
+        if (inventory["reserved"] == br["body"]["reserved"] + 2 * quantity
+                and reserve_body["reused"] is False):
+            return {**result,"qa_status":"FAIL",
+                    "fingerprint":["actual-run:retry-idempotency-violation|reserve-retry"]}
         if inventory["reserved"]!=br["body"]["reserved"]+quantity or not reserve_body["reused"]:
             return mismatch("held_quantity_or_retry_mismatch")
         return {**result,"qa_status":"PASS"}
