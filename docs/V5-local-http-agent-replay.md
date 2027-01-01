@@ -63,3 +63,12 @@ python -m compileall -q src tests
 ## Public repository evidence
 
 The original local screenshots and internal logs are intentionally not checked in. See [recorded synthetic evidence](../evidence/v5/README.md). Re-run the portable browser utility to create fresh screenshots in an ignored artifacts directory.
+
+
+## Local write and restart semantics (publication hardening)
+
+The workbench listens only on 127.0.0.1. A request must carry the exact local Host and bound port. A POST must be UTF-8 JSON; browser Origin must equal that Host origin and browser Fetch Metadata must be same-origin. A native local JSON client may omit browser-only headers. Cross-origin or non-JSON requests are not dispatched. The workbench is not an authorization service.
+
+The built-in reservation IDs are reserved; an unchanged built-in registration may be saved, but to edit its configuration use a distinct custom ID beginning with http-. Historical built-in replay/shrink changes only the ephemeral connection URL to the current internal service, not the recorded contract or stored original run. Custom target history keeps its original URL and contract even if the saved registration changes.
+
+Built-in export instructions start the synthetic reservation CLI service and deliberately select its normal/faulty path. For a custom export, start the original controlled service at the recorded loopback URL, save the package using the shown filename, and execute the emitted replay command. The command uses the recorded target and does not silently substitute the reservation demo. The CLI accepts an explicit validated loopback override when deliberately required.

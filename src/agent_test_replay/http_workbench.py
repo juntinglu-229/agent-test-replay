@@ -6,7 +6,7 @@ import re
 import sqlite3
 import threading
 import uuid
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -25,6 +25,7 @@ ROOT = Path(__file__).resolve().parents[2]
 OPENAPI_PATH = ROOT / "samples" / "reservation-tools-openapi.json"
 MAX_API_BODY = 2 * 1024 * 1024
 DEFAULT_PORT = 8766
+BUILTIN_MODES = {"http-reservation-faulty": "faulty", "http-reservation-normal": "normal"}
 
 
 class V5Store:
@@ -143,6 +144,41 @@ def _demo_target(service: SyntheticReservationService, mode: str) -> dict:
     return validate_target_spec(target)
 
 
+def _builtin_mode(target: dict, service: SyntheticReservationService) -> str | None:
+    """Recognize an unchanged built-in snapshot, never an arbitrary custom target."""
+    mode = BUILTIN_MODES.get(target.get("target_id"))
+    if mode is None or urlsplit(target["base_url"]).path.rstrip("/") != f"/{mode}":
+        return None
+    expected = _demo_target(service, mode)
+    if {k: v for k, v in target.items() if k != "base_url"} != {
+            k: v for k, v in expected.items() if k != "base_url"}:
+        return None
+    return mode
+
+
+def _history_scenario(data: dict, service: SyntheticReservationService) -> Scenario:
+    """Replay the original contract; only built-in synthetic URLs are ephemeral."""
+    scenario = scenario_from_json(data)
+    target = scenario.initial_fixture["http_target"]
+    mode = _builtin_mode(target, service)
+    if mode is None:
+        return scenario
+    rebound = validate_target_spec({**target, "base_url": f"{service.base_url}/{mode}"})
+    return replace(scenario, initial_fixture={**scenario.initial_fixture, "http_target": rebound})
+
+
+def _reproduction_command(identity: str, scenario_data: dict,
+                          service: SyntheticReservationService) -> str:
+    command = f"python -m agent_test_replay.http_cli replay replay-{identity}.json"
+    mode = _builtin_mode(scenario_data["initial_fixture"]["http_target"], service)
+    if mode is None:
+        # The recorded custom URL is already stored in the package. The caller must
+        # start that controlled service, not substitute the built-in reservation demo.
+        return command
+    return ("python -m agent_test_replay.http_cli serve --port 8767  # separate terminal\n"
+            f"{command} --base-url http://127.0.0.1:8767/{mode}")
+
+
 def _diagnostic(run: dict, scenario: dict) -> dict:
     config = scenario["initial_fixture"]["http_target"]
     constraints = {item["constraint_id"]: item for item in config["constraints"]}
@@ -217,10 +253,67 @@ def _make_handler(store: V5Store, service: SyntheticReservationService):
         def log_message(self, format, *args):
             return None
 
-        def _host_ok(self):
-            host = self.headers.get("Host", "")
+        def _local_origin(self) -> str | None:
+            hosts = self.headers.get_all("Host", [])
+            if len(hosts) != 1:
+                return None
+            host = hosts[0]
+            if not re.fullmatch(r"(?:127\.0\.0\.1|localhost):[0-9]+", host, re.I):
+                return None
+            # Exact bound HTTP port prevents a different localhost service from
+            # posing as the workbench's origin. Canonical ports avoid ambiguity.
             parsed = urlsplit("http://" + host)
-            return parsed.hostname in {"127.0.0.1", "localhost"}
+            try:
+                if parsed.port != self.server.server_port or host.rsplit(":", 1)[1] != str(parsed.port):
+                    return None
+            except ValueError:
+                return None
+            return f"http://{host.lower()}"
+
+        def _host_ok(self):
+            return self._local_origin() is not None
+
+        def _deny_write(self, status: int, message: str):
+            self.close_connection = True
+            # Discard a bounded, already declared raw body before closing. Windows
+            # may reset a socket with unread bytes; never parse or dispatch denied
+            # requests and never wait indefinitely for a slow sender.
+            lengths = self.headers.get_all("Content-Length", [])
+            if len(lengths) == 1 and not self.headers.get_all("Transfer-Encoding", []):
+                try:
+                    size = int(lengths[0])
+                    if 0 < size <= MAX_API_BODY:
+                        timeout = self.connection.gettimeout()
+                        try:
+                            self.connection.settimeout(0.5)
+                            self.rfile.read(size)
+                        finally:
+                            self.connection.settimeout(timeout)
+                except (ValueError, OSError):
+                    pass
+            self._send(status, {"error": message})
+
+        def _write_guard(self):
+            local_origin = self._local_origin()
+            if local_origin is None:
+                self._deny_write(403, "exact local Host required")
+                return False
+            origins = self.headers.get_all("Origin", [])
+            fetch_sites = self.headers.get_all("Sec-Fetch-Site", [])
+            # Native HTTP clients need not send Origin. A browser-supplied Origin
+            # must be exactly same-origin; even same-site/alias/other-port is denied.
+            if (len(origins) > 1 or (origins and origins[0] != local_origin)
+                    or len(fetch_sites) > 1
+                    or (fetch_sites and fetch_sites[0] != "same-origin")):
+                self._deny_write(403, "same-origin write required")
+                return False
+            types = self.headers.get_all("Content-Type", [])
+            if len(types) != 1 or not re.fullmatch(
+                    r'application/json(?:\s*;\s*charset\s*=\s*(?:utf-8|"utf-8"))?',
+                    types[0], re.I):
+                self._deny_write(415, "application/json UTF-8 required")
+                return False
+            return True
 
         def _send(self, status: int, payload):
             is_html = isinstance(payload, str)
@@ -291,8 +384,7 @@ def _make_handler(store: V5Store, service: SyntheticReservationService):
                 self._send(500, {"error": f"{type(exc).__name__}: request failed"})
 
         def do_POST(self):
-            if not self._host_ok():
-                self._send(403, {"error": "local Host required"})
+            if not self._write_guard():
                 return
             path = urlsplit(self.path).path
             try:
@@ -300,12 +392,20 @@ def _make_handler(store: V5Store, service: SyntheticReservationService):
                 if path == "/api/targets/import":
                     target = import_openapi(data["document"], data["target_id"],
                                             data["name"], data["base_url"])
+                    if target["target_id"] in BUILTIN_MODES:
+                        raise ValueError("built-in target IDs are reserved; use a custom ID")
                     store.save_target(target)
                     self._send(201, target)
                 elif path == "/api/targets":
                     target = validate_target_spec(data["target"])
-                    store.save_target(target)
-                    self._send(200, target)
+                    mode = BUILTIN_MODES.get(target["target_id"])
+                    if mode is not None:
+                        if target != _demo_target(service, mode):
+                            raise ValueError("built-in target IDs are reserved; use a custom ID")
+                        self._send(200, target)
+                    else:
+                        store.save_target(target)
+                        self._send(200, target)
                 elif path == "/api/run":
                     target = store.get_target(data["target_id"])
                     scenario = _scenario_from_request(target, data["scenario"])
@@ -327,7 +427,7 @@ def _make_handler(store: V5Store, service: SyntheticReservationService):
                 elif re.fullmatch(r"/api/runs/[^/]+/replay", path):
                     identity = path.split("/")[3]
                     original = store.get_run(identity)
-                    scenario = scenario_from_json(original["scenario"])
+                    scenario = _history_scenario(original["scenario"], service)
                     run = asdict(execute_fresh(scenario))
                     same = (run["status"] == original["run"]["status"]
                             and list(run["fingerprint"]) == original["run"]["fingerprint"])
@@ -335,12 +435,12 @@ def _make_handler(store: V5Store, service: SyntheticReservationService):
                                              extra={"replay_matches": same})
                     result = store.get_run(new_id)
                     result.update({"run_id": new_id, "replay_matches": same,
-                                   "diagnosis": _diagnostic(run, original["scenario"])})
+                                   "diagnosis": _diagnostic(run, asdict(scenario))})
                     self._send(200, result)
                 elif re.fullmatch(r"/api/runs/[^/]+/shrink", path):
                     identity = path.split("/")[3]
                     original = store.get_run(identity)
-                    scenario = scenario_from_json(original["scenario"])
+                    scenario = _history_scenario(original["scenario"], service)
                     reduced = shrink(scenario, max_attempts=80)
                     run = asdict(execute_fresh(reduced.reduced))
                     same = run["status"] == "VIOLATION" and tuple(run["fingerprint"]) == reduced.fingerprint
@@ -368,11 +468,8 @@ def _make_handler(store: V5Store, service: SyntheticReservationService):
                                "expected_status": record["run"]["status"],
                                "expected_fingerprint": record["run"]["fingerprint"],
                                "source_run_id": identity,
-                               "reproduction_command": (
-                                   "python -m agent_test_replay.http_cli serve --port 8767  # separate terminal\n"
-                                   f"python -m agent_test_replay.http_cli replay replay-{identity}.json "
-                                   f"--base-url http://127.0.0.1:8767/{record['scenario']['initial_fixture']['http_target']['base_url'].rstrip('/').split('/')[-1]}"
-                               )}
+                               "reproduction_command": _reproduction_command(
+                                   identity, record["scenario"], service)}
                     result = {"run_id": identity, "package": package}
                     self._send(200, result)
                 else:
