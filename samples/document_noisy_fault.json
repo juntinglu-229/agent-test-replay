@@ -1,0 +1,22 @@
+{
+  "scenario_id": "document-version-noisy",
+  "target_id": "document-rest",
+  "adapter_version": "1-fault-stale-write",
+  "constraint_version": "1",
+  "seed": 11,
+  "initial_fixture": {},
+  "operations": [
+    {"operation_id": "extra-create", "kind": "create_document", "payload": {"text": "unrelated"}},
+    {"operation_id": "extra-read", "kind": "read_document", "payload": {"document_ref": "extra-create", "expected_status": 200}},
+    {"operation_id": "create", "kind": "create_document", "payload": {"text": "draft"}},
+    {"operation_id": "read-created", "kind": "read_document", "payload": {"document_ref": "create", "expected_status": 200}},
+    {"operation_id": "update", "kind": "update_document", "payload": {"document_ref": "create", "text": "revision", "expected_version": 1}},
+    {"operation_id": "read-updated", "kind": "read_document", "payload": {"document_ref": "create", "expected_status": 200}},
+    {"operation_id": "invalid-create", "kind": "create_invalid_document", "payload": {"text": ""}},
+    {"operation_id": "stale-write", "kind": "update_document", "payload": {"document_ref": "create", "text": "stale", "expected_version": 1}},
+    {"operation_id": "delete", "kind": "delete_document", "payload": {"document_ref": "create"}},
+    {"operation_id": "read-deleted", "kind": "read_document", "payload": {"document_ref": "create", "expected_status": 404}}
+  ],
+  "constraint_ids": ["DOCUMENT_CONTRACT"],
+  "faults": {"allow_stale_write": true}
+}

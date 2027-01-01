@@ -1,0 +1,16 @@
+{
+  "scenario_id": "late-payment",
+  "target_id": "order-sample",
+  "adapter_version": "1-fault-missing-reconciliation",
+  "constraint_version": "1",
+  "seed": 7,
+  "initial_fixture": {"sku": "sku", "available": 2},
+  "operations": [
+    {"operation_id": "create", "kind": "create_order", "payload": {"sku": "sku", "quantity": 1, "amount_cents": 500, "key": "create-1"}},
+    {"operation_id": "start", "kind": "start_payment", "payload": {"order_ref": "create", "key": "pay-1"}},
+    {"operation_id": "cancel", "kind": "cancel_order", "payload": {"order_ref": "create"}},
+    {"operation_id": "late-callback", "kind": "payment_callback", "payload": {"attempt_ref": "start", "succeeded": true}}
+  ],
+  "constraint_ids": ["ORDER_STATE"],
+  "faults": {"omit_reconciliation_event": true}
+}
