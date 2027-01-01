@@ -1,3 +1,33 @@
+# P4 First-use reliability workbench
+
+P4 is the latest product flow of the P3 configured reservation workbench. It starts real, separate synthetic jobs: choose a normal control or deliberately faulty retry, or select a capacity/quantity from 1 to 8 with quantity <= capacity. The default view explains the result, including a fault that duplicates a reservation without exceeding capacity; QA evidence and history can be opened separately. No real orders, arbitrary agent imports or model APIs are involved.
+
+From the repository root, install the local dependencies once:
+
+```powershell
+python -m pip install -r requirements-test.txt -r platform/requirements-test.txt
+cd platform
+$env:PYTHONPATH='src'; python -m agent_reliability_poc.p3_workbench --port 8892 --data data/p4-workbench
+```
+
+Open http://127.0.0.1:8892/ locally. Choose a different available port if occupied; do not stop another service. Ctrl+C stops this instance; restarting with the same data directory retains completed runs. This is a single-machine development prototype, not production safety or general exactly-once.
+
+See the P3 section below for the unchanged current-run QA contract. For local verification from platform/ (choose new output directories):
+
+```powershell
+$env:PYTHONPATH='src'
+python -m pytest -q
+python scripts/p3_run_matrix.py --out evidence/p4-matrix-new
+python -m pip install -r requirements-browser.txt
+python -m playwright install chromium
+python scripts/p4_browser_acceptance.py --out evidence/p4-browser-new
+python scripts/p4_lifecycle_acceptance.py --out evidence/p4-lifecycle-new
+```
+
+The browser script also accepts `--browser-executable` for an installed Chromium-compatible executable. The P4 tests retain older root V5 and P2/P3 contracts; runtime outputs are local only. Windows verified; Linux runtime not verified.
+
+---
+
 # P3 configured synthetic reservation workbench
 
 P3 extends the local reliability platform with bounded scenario configuration, rather than allowing arbitrary external APIs or executable workflows. Enter a scenario name, normal/faulty mode, capacity 1–8, and reservation quantity 1–capacity. The fixed invariants are capacity_not_exceeded and retry_is_idempotent. The UI shows the canonical configuration SHA-256 and the current run's result, history and actual evidence. Every explicit new run gets its own synthetic scope; identical request IDs and configurations deduplicate.
