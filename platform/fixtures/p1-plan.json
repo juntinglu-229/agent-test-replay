@@ -1,0 +1,208 @@
+{
+  "contract": "p1-scheduler-pre-registration-v1",
+  "registered_utc": "2027-01-01T18:02:47.689934+00:00",
+  "workload": {
+    "runs": 25,
+    "business_tasks": 100,
+    "normal_runs": 20,
+    "deliberately_faulty_runs": 5,
+    "process_interruptions": 30
+  },
+  "runs": [
+    {
+      "index": 1,
+      "mode": "normal",
+      "interruptions": [
+        "reserve_post_response_pre_receipt"
+      ]
+    },
+    {
+      "index": 2,
+      "mode": "normal",
+      "interruptions": [
+        "reserve_post_response_pre_receipt"
+      ]
+    },
+    {
+      "index": 3,
+      "mode": "normal",
+      "interruptions": [
+        "reserve_post_response_pre_receipt",
+        "policy_post_claim_pre_handler"
+      ]
+    },
+    {
+      "index": 4,
+      "mode": "normal",
+      "interruptions": [
+        "reserve_post_response_pre_receipt"
+      ]
+    },
+    {
+      "index": 5,
+      "mode": "normal",
+      "interruptions": [
+        "reserve_post_response_pre_receipt"
+      ]
+    },
+    {
+      "index": 6,
+      "mode": "normal",
+      "interruptions": [
+        "reserve_post_response_pre_receipt"
+      ]
+    },
+    {
+      "index": 7,
+      "mode": "normal",
+      "interruptions": [
+        "reserve_post_response_pre_receipt",
+        "policy_post_claim_pre_handler"
+      ]
+    },
+    {
+      "index": 8,
+      "mode": "normal",
+      "interruptions": [
+        "reserve_post_response_pre_receipt"
+      ]
+    },
+    {
+      "index": 9,
+      "mode": "normal",
+      "interruptions": [
+        "reserve_post_response_pre_receipt"
+      ]
+    },
+    {
+      "index": 10,
+      "mode": "normal",
+      "interruptions": [
+        "reserve_post_response_pre_receipt"
+      ]
+    },
+    {
+      "index": 11,
+      "mode": "normal",
+      "interruptions": [
+        "reserve_post_response_pre_receipt",
+        "policy_post_claim_pre_handler"
+      ]
+    },
+    {
+      "index": 12,
+      "mode": "normal",
+      "interruptions": [
+        "reserve_post_response_pre_receipt"
+      ]
+    },
+    {
+      "index": 13,
+      "mode": "normal",
+      "interruptions": [
+        "reserve_post_response_pre_receipt"
+      ]
+    },
+    {
+      "index": 14,
+      "mode": "normal",
+      "interruptions": [
+        "reserve_post_response_pre_receipt"
+      ]
+    },
+    {
+      "index": 15,
+      "mode": "normal",
+      "interruptions": [
+        "reserve_post_response_pre_receipt",
+        "policy_post_claim_pre_handler"
+      ]
+    },
+    {
+      "index": 16,
+      "mode": "normal",
+      "interruptions": [
+        "reserve_post_response_pre_receipt"
+      ]
+    },
+    {
+      "index": 17,
+      "mode": "normal",
+      "interruptions": [
+        "reserve_post_response_pre_receipt"
+      ]
+    },
+    {
+      "index": 18,
+      "mode": "normal",
+      "interruptions": [
+        "reserve_post_response_pre_receipt"
+      ]
+    },
+    {
+      "index": 19,
+      "mode": "normal",
+      "interruptions": [
+        "reserve_post_response_pre_receipt",
+        "policy_post_claim_pre_handler"
+      ]
+    },
+    {
+      "index": 20,
+      "mode": "normal",
+      "interruptions": [
+        "reserve_post_response_pre_receipt"
+      ]
+    },
+    {
+      "index": 21,
+      "mode": "faulty",
+      "interruptions": [
+        "reserve_post_response_pre_receipt"
+      ]
+    },
+    {
+      "index": 22,
+      "mode": "faulty",
+      "interruptions": [
+        "reserve_post_response_pre_receipt"
+      ]
+    },
+    {
+      "index": 23,
+      "mode": "faulty",
+      "interruptions": [
+        "reserve_post_response_pre_receipt"
+      ]
+    },
+    {
+      "index": 24,
+      "mode": "faulty",
+      "interruptions": [
+        "reserve_post_response_pre_receipt"
+      ]
+    },
+    {
+      "index": 25,
+      "mode": "faulty",
+      "interruptions": [
+        "reserve_post_response_pre_receipt"
+      ]
+    }
+  ],
+  "baseline_negative_control_index": 3,
+  "lease_seconds": 0.8,
+  "recovery": "wait actual persisted lease expiry + 80ms, new real worker process; same run_scope/tool_call_id; no new task ID",
+  "expected": {
+    "business_tasks_succeeded": 100,
+    "normal_runs_succeeded": 20,
+    "faulty_runs_blocked": 5,
+    "lease_expired_attempts": 30,
+    "normal_duplicate_reservations": 0,
+    "faulty_extra_reservations": 5,
+    "unfinished_or_orphan_tasks": 0,
+    "stale_task_finishes_rejected": 30,
+    "stale_effect_receipts_rejected": 25
+  },
+  "scope": "single machine controlled synthetic experiment; no external models/network, no production throughput or extrapolated reliability claims; retain all failures"
+}

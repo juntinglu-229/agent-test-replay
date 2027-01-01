@@ -102,3 +102,7 @@ See the [V4 benchmark outputs](evidence/v4/) (and [V3 baseline](evidence/v3/)). 
 ## Scope and roadmap
 
 V5 is a restricted, offline/local prototype. The generalization to arbitrary production Agent traces, broad OpenAPI support, benchmark comparisons at realistic scale and external service integrations remain future work. Synthetic controlled evidence is not a claim of general defect-detection superiority.
+
+## Reliability platform (separate local prototype)
+
+The `platform/` directory adds a durable synthetic-task scheduler and developer workbench on top of the unchanged Replay V5 engine. See [platform documentation](platform/README.md) for architecture, reproducibility and scope.

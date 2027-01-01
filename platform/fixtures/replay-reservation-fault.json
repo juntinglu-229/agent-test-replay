@@ -1,0 +1,146 @@
+{
+  "package_version": 1,
+  "scenario": {
+    "scenario_id": "agent-reservation-fault",
+    "target_id": "http-reservation-faulty",
+    "adapter_version": "http-contract-v1",
+    "seed": 101,
+    "initial_fixture": {
+      "http_target": {
+        "target_id": "http-reservation-faulty",
+        "name": "本地预约工具（faulty）",
+        "base_url": "http://127.0.0.1:64960/faulty",
+        "timeout_seconds": 2,
+        "endpoints": [
+          {
+            "endpoint_id": "inventory-read",
+            "method": "GET",
+            "path": "/inventory/{sku}",
+            "path_params": [
+              "sku"
+            ],
+            "query_params": [],
+            "expected_status": 200,
+            "body_required": false,
+            "body_example": null
+          },
+          {
+            "endpoint_id": "reservation-create-or-retry",
+            "method": "POST",
+            "path": "/reservations",
+            "path_params": [],
+            "query_params": [],
+            "expected_status": 200,
+            "body_required": true,
+            "body_example": {
+              "sku": "synthetic-slot",
+              "quantity": 1
+            }
+          },
+          {
+            "endpoint_id": "reservation-read",
+            "method": "GET",
+            "path": "/reservations/{reservation_id}",
+            "path_params": [
+              "reservation_id"
+            ],
+            "query_params": [],
+            "expected_status": 200,
+            "body_required": false,
+            "body_example": null
+          }
+        ],
+        "constraints": [
+          {
+            "constraint_id": "first-attempt-returns-503",
+            "kind": "http_status",
+            "operation_id": "reserve-first",
+            "equals": 503
+          },
+          {
+            "constraint_id": "retry-reuses-tool-result",
+            "kind": "http_status",
+            "operation_id": "reserve-retry",
+            "equals": 200
+          },
+          {
+            "constraint_id": "retry-does-not-double-reserve",
+            "kind": "json_equals",
+            "operation_id": "inventory-after",
+            "pointer": "/reserved",
+            "equals": 1
+          }
+        ],
+        "tool_call_id_header": "X-Agent-Tool-Call-ID",
+        "run_scope_header": "X-ATR-Run-Scope"
+      }
+    },
+    "operations": [
+      {
+        "operation_id": "reserve-first",
+        "kind": "http_request",
+        "payload": {
+          "endpoint_id": "reservation-create-or-retry",
+          "path_params": {},
+          "query": {},
+          "body": {
+            "sku": "synthetic-slot",
+            "quantity": 1
+          },
+          "depends_on": [],
+          "tool_call_id": "call-reserve-1",
+          "tool_name": "inventory.reserve"
+        }
+      },
+      {
+        "operation_id": "reserve-retry",
+        "kind": "http_request",
+        "payload": {
+          "endpoint_id": "reservation-create-or-retry",
+          "path_params": {},
+          "query": {},
+          "body": {
+            "sku": "synthetic-slot",
+            "quantity": 1
+          },
+          "depends_on": [
+            "reserve-first"
+          ],
+          "tool_call_id": "call-reserve-1",
+          "tool_name": "inventory.reserve"
+        }
+      },
+      {
+        "operation_id": "inventory-after",
+        "kind": "http_request",
+        "payload": {
+          "endpoint_id": "inventory-read",
+          "path_params": {
+            "sku": "synthetic-slot"
+          },
+          "query": {},
+          "body": null,
+          "depends_on": [
+            "reserve-retry"
+          ],
+          "tool_call_id": "call-inventory-after",
+          "tool_name": "inventory.check"
+        }
+      }
+    ],
+    "constraint_ids": [
+      "first-attempt-returns-503",
+      "retry-reuses-tool-result",
+      "retry-does-not-double-reserve"
+    ],
+    "constraint_version": "1",
+    "faults": {}
+  },
+  "expected_status": "VIOLATION",
+  "expected_fingerprint": [
+    "retry-does-not-double-reserve|inventory-after",
+    "retry-reuses-tool-result|reserve-retry"
+  ],
+  "source_run_id": "e2eeda98-1d15-4b7d-862a-d40eebc67274",
+  "reproduction_command": "python -m agent_test_replay.http_cli serve --port 8767  # separate terminal\\npython -m agent_test_replay.http_cli replay platform/fixtures/replay-reservation-fault.json --base-url http://127.0.0.1:8767/faulty"
+}

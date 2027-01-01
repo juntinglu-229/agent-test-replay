@@ -21,3 +21,11 @@ Thumbs.db
 *.log
 workbench-data/
 artifacts/
+
+# Reliability platform local artifacts (never publish runtime outputs)
+*.sqlite3
+*.sqlite3-*
+platform/data/
+platform/evidence/
+platform/.venv/
+platform/artifacts/
