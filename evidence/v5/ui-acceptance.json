@@ -1,0 +1,40 @@
+{
+  "url": "http://127.0.0.1:8766",
+  "checks": [
+    {
+      "action": "execute_fault",
+      "run_id": "647a3e80-733e-47f7-b128-291ecf2ce1ba",
+      "status": "VIOLATION",
+      "tool_call_id_repeated": true,
+      "observed_http": [
+        503,
+        201
+      ]
+    },
+    {
+      "action": "replay",
+      "run_id": "78c654d6-6645-4af6-8612-79dab433f3d9",
+      "replay_matches": true,
+      "new_run_id": true
+    },
+    {
+      "action": "shrink",
+      "run_id": "e2eeda98-1d15-4b7d-862a-d40eebc67274",
+      "before_operations": 4,
+      "after_operations": 3,
+      "replay_matches": true,
+      "http_diff_visible": true
+    },
+    {
+      "action": "normal_control",
+      "run_id": "a358e124-2893-42a8-ab45-fdd006d0578a",
+      "status": "PASSED",
+      "observed_http": [
+        503,
+        200
+      ]
+    }
+  ],
+  "exported_package": "replay-package.json",
+  "browser": "Microsoft Edge via isolated Playwright context"
+}

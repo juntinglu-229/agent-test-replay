@@ -1,0 +1,13 @@
+{
+  "browser_fault_run_id": "647a3e80-733e-47f7-b128-291ecf2ce1ba",
+  "browser_replay_run_id": "78c654d6-6645-4af6-8612-79dab433f3d9",
+  "browser_shrink_run_id": "e2eeda98-1d15-4b7d-862a-d40eebc67274",
+  "normal_control_run_id": "a358e124-2893-42a8-ab45-fdd006d0578a",
+  "package_source_run_id": "e2eeda98-1d15-4b7d-862a-d40eebc67274",
+  "cli_replay_run_id": "9f29fc50-43ea-4351-9703-cf7c5cdd82b2",
+  "cli_replay_matches": true,
+  "fingerprint": [
+    "retry-does-not-double-reserve|inventory-after",
+    "retry-reuses-tool-result|reserve-retry"
+  ]
+}

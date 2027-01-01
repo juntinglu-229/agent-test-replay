@@ -1,0 +1,46 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "Synthetic Agent Reservation Tools",
+    "version": "1.0.0",
+    "description": "Local synthetic inventory and reservation tools. No personal data or money."
+  },
+  "paths": {
+    "/inventory/{sku}": {
+      "get": {
+        "operationId": "inventory-read",
+        "parameters": [
+          {"name": "sku", "in": "path", "required": true, "schema": {"type": "string"}}
+        ],
+        "responses": {"200": {"description": "Inventory snapshot"}}
+      }
+    },
+    "/reservations": {
+      "post": {
+        "operationId": "reservation-create-or-retry",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "example": {"sku": "synthetic-slot", "quantity": 1}
+            }
+          }
+        },
+        "responses": {
+          "201": {"description": "Reservation created"},
+          "200": {"description": "Idempotent retry reused prior reservation"},
+          "503": {"description": "Acknowledgement lost after commit"}
+        }
+      }
+    },
+    "/reservations/{reservation_id}": {
+      "get": {
+        "operationId": "reservation-read",
+        "parameters": [
+          {"name": "reservation_id", "in": "path", "required": true, "schema": {"type": "string"}}
+        ],
+        "responses": {"200": {"description": "Reservation"}}
+      }
+    }
+  }
+}

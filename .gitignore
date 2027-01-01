@@ -16,3 +16,8 @@ coverage.xml
 .coverage
 .DS_Store
 Thumbs.db
+
+# Local runtime and test outputs
+*.log
+workbench-data/
+artifacts/

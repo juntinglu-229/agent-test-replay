@@ -1,0 +1,191 @@
+{
+  "status": "VIOLATION",
+  "fingerprint": [
+    "retry-does-not-double-reserve|inventory-after",
+    "retry-reuses-tool-result|reserve-retry"
+  ],
+  "replay_matches": true,
+  "run": {
+    "run_id": "9f29fc50-43ea-4351-9703-cf7c5cdd82b2",
+    "scenario_id": "agent-reservation-fault",
+    "target_id": "http-reservation-faulty",
+    "adapter_version": "http-contract-v1",
+    "seed": 101,
+    "status": "VIOLATION",
+    "steps": [
+      {
+        "operation_id": "reserve-first",
+        "kind": "http_request",
+        "outcome": "OK",
+        "result": {
+          "http_status": 503,
+          "body": {
+            "error": "acknowledgement_lost_after_commit"
+          },
+          "url": "http://127.0.0.1:8767/faulty/reservations",
+          "tool_call_id": "call-reserve-1",
+          "tool_name": "inventory.reserve"
+        },
+        "error": null
+      },
+      {
+        "operation_id": "reserve-retry",
+        "kind": "http_request",
+        "outcome": "OK",
+        "result": {
+          "http_status": 201,
+          "body": {
+            "id": "r-2",
+            "sku": "synthetic-slot",
+            "quantity": 1,
+            "reused": false
+          },
+          "url": "http://127.0.0.1:8767/faulty/reservations",
+          "tool_call_id": "call-reserve-1",
+          "tool_name": "inventory.reserve"
+        },
+        "error": null
+      },
+      {
+        "operation_id": "inventory-after",
+        "kind": "http_request",
+        "outcome": "OK",
+        "result": {
+          "http_status": 200,
+          "body": {
+            "sku": "synthetic-slot",
+            "capacity": 1,
+            "reserved": 2,
+            "available": -1
+          },
+          "url": "http://127.0.0.1:8767/faulty/inventory/synthetic-slot",
+          "tool_call_id": "call-inventory-after",
+          "tool_name": "inventory.check"
+        },
+        "error": null
+      }
+    ],
+    "events": [
+      {
+        "event_id": "1d967792-59af-4787-82ef-aceb9b7fc9ec",
+        "trace_id": "reserve-first",
+        "kind": "POST",
+        "occurred_at": "2027-01-01T10:58:19.289598+00:00",
+        "received_at": "2027-01-01T10:58:19.293609+00:00",
+        "outcome": "503",
+        "details": {
+          "method": "POST",
+          "url": "http://127.0.0.1:8767/faulty/reservations",
+          "request_body": {
+            "sku": "synthetic-slot",
+            "quantity": 1
+          },
+          "status": 503,
+          "response_body": {
+            "error": "acknowledgement_lost_after_commit"
+          },
+          "tool_call_id": "call-reserve-1",
+          "tool_name": "inventory.reserve",
+          "started_at": "2027-01-01T10:58:19.289598+00:00",
+          "ended_at": "2027-01-01T10:58:19.293609+00:00"
+        }
+      },
+      {
+        "event_id": "7f0fe90c-a531-4320-a06f-43bc9868417e",
+        "trace_id": "reserve-retry",
+        "kind": "POST",
+        "occurred_at": "2027-01-01T10:58:19.294606+00:00",
+        "received_at": "2027-01-01T10:58:19.295078+00:00",
+        "outcome": "201",
+        "details": {
+          "method": "POST",
+          "url": "http://127.0.0.1:8767/faulty/reservations",
+          "request_body": {
+            "sku": "synthetic-slot",
+            "quantity": 1
+          },
+          "status": 201,
+          "response_body": {
+            "id": "r-2",
+            "sku": "synthetic-slot",
+            "quantity": 1,
+            "reused": false
+          },
+          "tool_call_id": "call-reserve-1",
+          "tool_name": "inventory.reserve",
+          "started_at": "2027-01-01T10:58:19.294606+00:00",
+          "ended_at": "2027-01-01T10:58:19.295078+00:00"
+        }
+      },
+      {
+        "event_id": "9d89c25c-4cb7-4105-9b57-3c6405900b4d",
+        "trace_id": "inventory-after",
+        "kind": "GET",
+        "occurred_at": "2027-01-01T10:58:19.295078+00:00",
+        "received_at": "2027-01-01T10:58:19.315534+00:00",
+        "outcome": "200",
+        "details": {
+          "method": "GET",
+          "url": "http://127.0.0.1:8767/faulty/inventory/synthetic-slot",
+          "request_body": null,
+          "status": 200,
+          "response_body": {
+            "sku": "synthetic-slot",
+            "capacity": 1,
+            "reserved": 2,
+            "available": -1
+          },
+          "tool_call_id": "call-inventory-after",
+          "tool_name": "inventory.check",
+          "started_at": "2027-01-01T10:58:19.295078+00:00",
+          "ended_at": "2027-01-01T10:58:19.315534+00:00"
+        }
+      }
+    ],
+    "final_state": {
+      "http_responses": [
+        {
+          "operation_id": "reserve-first",
+          "status": "503",
+          "tool_call_id": "call-reserve-1",
+          "tool_name": "inventory.reserve",
+          "body": {
+            "error": "acknowledgement_lost_after_commit"
+          }
+        },
+        {
+          "operation_id": "reserve-retry",
+          "status": "201",
+          "tool_call_id": "call-reserve-1",
+          "tool_name": "inventory.reserve",
+          "body": {
+            "id": "r-2",
+            "sku": "synthetic-slot",
+            "quantity": 1,
+            "reused": false
+          }
+        },
+        {
+          "operation_id": "inventory-after",
+          "status": "200",
+          "tool_call_id": "call-inventory-after",
+          "tool_name": "inventory.check",
+          "body": {
+            "sku": "synthetic-slot",
+            "capacity": 1,
+            "reserved": 2,
+            "available": -1
+          }
+        }
+      ]
+    },
+    "violations": [
+      "retry-reuses-tool-result:reserve-retry",
+      "retry-does-not-double-reserve:inventory-after"
+    ],
+    "fingerprint": [
+      "retry-does-not-double-reserve|inventory-after",
+      "retry-reuses-tool-result|reserve-retry"
+    ]
+  }
+}

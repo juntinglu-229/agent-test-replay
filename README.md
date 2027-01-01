@@ -2,7 +2,7 @@
 
 A locally runnable, constraint-aware regression workbench for reproducing failures in stateful APIs. Record a structured scenario and its operation/state evidence, replay the original execution against a fresh state, then shrink the failure-inducing sequence without losing its stable business-constraint fingerprint.
 
-This is a reproducible portfolio prototype. It currently includes two controlled demonstration domains: order lifecycle and document REST APIs. General-purpose Agent tool traces and OpenAPI import are future work, not features claimed in V4.
+This is a reproducible portfolio prototype. V4 includes two controlled domains (order lifecycle and document REST APIs). V5 adds a restricted local HTTP/OpenAPI prototype and a deterministic multi-tool reservation Agent on synthetic services; broader real-Agent integrations are not yet established.
 
 ## Features
 
@@ -35,7 +35,43 @@ PYTHONPATH=src python -m agent_test_replay.cli workbench
 
 Open http://127.0.0.1:8765/workbench-v2/ locally. The workbench is a single-machine development tool; do not expose it to untrusted networks. The local SQLite database is generated on demand and is excluded from version control.
 
-## Reproduce the experiments
+## V5 local HTTP / Agent tool replay
+
+V5 accepts a restricted local OpenAPI JSON contract and an explicit loopback HTTP target. A deterministic (non-LLM) Agent records tool call IDs, arguments, HTTP responses and business-state evidence. A synthetic reservation endpoint deliberately loses acknowledgement after commit; the faulty implementation repeats a side effect on retry, while the normal control reuses the original result. Replay compares independent constraint fingerprints, and dependency-aware shrinking removes the unnecessary first inventory read (4 -> 3 operations).
+
+Start a separate V5 workbench (the older V4 workbench remains available):
+
+```powershell
+./start-v5-workbench.ps1
+./check-v5-workbench.ps1
+```
+
+Or from a POSIX shell:
+
+```bash
+PYTHONPATH=src python -m agent_test_replay.http_workbench --port 8766 --db workbench-data/v5-workbench.db
+```
+
+Open http://127.0.0.1:8766/ locally. To reproduce the exported minimal failing sequence, start the synthetic service on a separate terminal:
+
+```powershell
+$env:PYTHONPATH = "src"
+python -m agent_test_replay.http_cli serve --port 8767
+```
+
+Then in another terminal:
+
+```powershell
+$env:PYTHONPATH = "src"
+python -m agent_test_replay.http_cli replay evidence/v5/replay-package.json --base-url http://127.0.0.1:8767/faulty
+python evidence/v5/verify_final_evidence.py
+```
+
+The recorded V5 acceptance reported 64 full Python tests and 8 final HTTP-focused checks, actual local browser execution/replay/shrink/normal-control evidence and a matching exported-package CLI replay. See [recorded evidence](evidence/v5/README.md) and [reproduction guide](docs/V5-local-http-agent-replay.md). For a fresh browser demo, install Playwright in the local test environment, ensure Microsoft Edge is installed, and run `python evidence/v5/ui_acceptance.py` while the V5 workbench is running.
+
+The V5 target is explicitly limited to local synthetic or controlled loopback services. External hosts, redirects, authentication configurations, unsafe OpenAPI features and oversized requests/responses are rejected. Do not expose the local workbench to untrusted networks or use real write/production endpoints. No external model calls are required.
+
+## Reproduce the V4 experiments
 
 From PowerShell:
 
@@ -63,4 +99,4 @@ See the [V4 benchmark outputs](evidence/v4/) (and [V3 baseline](evidence/v3/)). 
 
 ## Scope and roadmap
 
-V4 is an offline/local prototype. Planned work includes a generic loopback HTTP testing target, OpenAPI ingestion, deterministic multi-tool Agent trace replay, causal explanation and regression export. These are not completed features of this release.
+V5 is a restricted, offline/local prototype. The generalization to arbitrary production Agent traces, broad OpenAPI support, benchmark comparisons at realistic scale and external service integrations remain future work. Synthetic controlled evidence is not a claim of general defect-detection superiority.

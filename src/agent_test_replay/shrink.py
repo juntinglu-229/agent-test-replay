@@ -35,11 +35,29 @@ def shrink(scenario: Scenario, max_attempts: int = 100) -> ShrinkResult:
     current = list(scenario.operations)
     decisions: list[Attempt] = []
 
+    def references(value) -> set[str]:
+        found: set[str] = set()
+        if isinstance(value, dict):
+            source = value.get("$from")
+            if isinstance(source, dict) and isinstance(source.get("operation_id"), str):
+                found.add(source["operation_id"])
+            for key, nested in value.items():
+                if key.endswith("_ref") and isinstance(nested, str):
+                    found.add(nested)
+                found.update(references(nested))
+        elif isinstance(value, list):
+            for nested in value:
+                found.update(references(nested))
+        return found
+
     def dependencies_valid(candidate: list[Operation]) -> bool:
         kept = {op.operation_id for op in candidate}
         for op in candidate:
-            ref = op.payload.get("order_ref", op.payload.get("attempt_ref", op.payload.get("document_ref")))
-            if ref is not None and ref not in kept:
+            declared = op.payload.get("depends_on", [])
+            if not isinstance(declared, list):
+                return False
+            required = set(declared) | references(op.payload)
+            if not required <= kept:
                 return False
         return True
 
