@@ -9,6 +9,7 @@ from pathlib import Path
 from .p3_workbench import JobQueue, JOB_ID, create_server
 from .registered_targets import REGISTRY, execute_registered
 from .order_checker import validate_registered_scenario, registered_digest, canonical
+from .registered_export import build_bundle, canonical_bytes
 
 MODE="stage1-registered-synthetic-only"
 NAMESPACE="stage1-registered-panel-v2"
@@ -126,10 +127,33 @@ class RegisteredJobQueue(JobQueue):
             return value
         except (OSError,ValueError,TypeError,KeyError,AttributeError,sqlite3.Error):return None
 
+    def export_bundle(self,job_id):
+        if not JOB_ID.fullmatch(job_id):return None
+        # The immutable terminal binding is checked by read_result against the
+        # complete source bytes and actual workflow DB before projection.
+        with self.connect() as db:
+            row=db.execute("SELECT j.id,j.request_id,j.state,j.scenario_sha256,b.run_id,b.result_sha256 FROM job j JOIN registered_binding b ON b.job_id=j.id WHERE j.id=?",(job_id,)).fetchone()
+        if row is None or row["state"] not in {"SUCCEEDED","BLOCKED"}:return None
+        result=self.read_result(job_id)
+        if result is None:return None
+        try:
+            bundle=build_bundle(dict(row),result)
+            raw=canonical_bytes(bundle)+b"\n"
+            if not 1<=len(raw)<=32768:return None
+            return raw
+        except (ValueError,TypeError,KeyError,IndexError,AttributeError,RecursionError):return None
+
     def get(self,job_id):
         job=super().get(job_id)
         if job and job["state"] in {"SUCCEEDED","BLOCKED"} and not job["evidence_available"]:
             job.update(state="ERROR",error_code="result_missing_or_mismatch")
+        if job and job.get("evidence_available"):
+            raw=self.export_bundle(job_id)
+            if raw:
+                bundle=json.loads(raw);payload=bundle["payload"]
+                if payload["run_id"]==job.get("run_id") and payload["request_id_sha256"]==hashlib.sha256(job["request_id"].encode("ascii")).hexdigest() and payload["source_config_sha256"]==job["scenario_sha256"]:
+                    job["export"]={"filename":f"registered-evidence-{job_id}.json",
+                                   "request_id_sha256":payload["request_id_sha256"],"source_result_sha256":payload["source_result_sha256"],"payload_sha256":bundle["payload_sha256"]}
         return job
 
     def list(self):
@@ -140,8 +164,11 @@ class RegisteredJobQueue(JobQueue):
         return jobs
 
 
-def create_registered_server(root:Path,port:int=8893):
-    return create_server(root,port,queue_type=RegisteredJobQueue,page_name="registered_workbench.html",health_mode=MODE)
+def create_registered_server(root:Path,port:int=8893,launcher_instance=None,launcher_proof=None):
+    if launcher_instance is not None and (type(launcher_instance) is not str or not re.fullmatch(r"[0-9a-f]{64}",launcher_instance)):
+        raise ValueError("invalid launcher identity")
+    extra={"launcher_instance":launcher_instance} if launcher_instance else None
+    return create_server(root,port,queue_type=RegisteredJobQueue,page_name="registered_workbench.html",health_mode=MODE,health_extra=extra,launcher_proof=launcher_proof,exclusive_bind=True)
 
 
 def main():

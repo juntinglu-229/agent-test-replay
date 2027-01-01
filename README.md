@@ -114,3 +114,9 @@ The [platform documentation](platform/README.md) includes a one-command local st
 ## Registered two-target recovery workbench
 
 The [latest reliability platform](platform/README.md) adds a real local panel and CLI for two registered synthetic targets (reservation and order/inventory ledger), with a common process-recovery engine, target-specific independent QA and bound run evidence. It preserves the prior V5/P4 entry points. See [acceptance and scope](docs/REGISTERED-TARGETS.md). This is not a general Agent or production reliability service.
+
+## Windows one-command launch and evidence export
+
+Run `./start-registered-workbench.ps1` from PowerShell (or invoke its absolute path from any working directory), then open the local 8893 panel. Stop only this launcher-owned instance with `./stop-registered-workbench.ps1`. The selected completed synthetic Run offers a bounded evidence JSON download and independent offline verification command. See [platform delivery instructions](platform/README.md).
+
+See [verified delivery scope and known limitations](docs/DELIVERY.md).

@@ -6,6 +6,7 @@ import json
 import os
 import re
 import sqlite3
+import socket
 import threading
 import time
 import uuid
@@ -208,7 +209,7 @@ class JobQueue:
 
 
 def create_server(root: Path, port: int = 8892, *, queue_type=JobQueue,
-                  page_name="p3_workbench.html", health_mode="p3-configured-synthetic-only"):
+                  page_name="p3_workbench.html", health_mode="p3-configured-synthetic-only", health_extra=None, launcher_proof=None, exclusive_bind=False):
     page = (Path(__file__).parent / page_name).read_bytes()
     queue = queue_type(root)
 
@@ -224,7 +225,7 @@ def create_server(root: Path, port: int = 8892, *, queue_type=JobQueue,
             allowed = {f"localhost:{self.server.server_port}", f"127.0.0.1:{self.server.server_port}"}
             return value if value in allowed else None
 
-        def send(self, status: int, payload, content_type="application/json; charset=utf-8"):
+        def send(self, status: int, payload, content_type="application/json; charset=utf-8", attachment_name=None):
             raw = payload if type(payload) is bytes else json.dumps(payload, ensure_ascii=False).encode("utf-8")
             self.send_response(status)
             self.send_header("Content-Type", content_type)
@@ -233,6 +234,10 @@ def create_server(root: Path, port: int = 8892, *, queue_type=JobQueue,
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("Content-Security-Policy", "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
             self.send_header("X-Frame-Options", "DENY")
+            if attachment_name is not None:
+                if not re.fullmatch(r"registered-evidence-[0-9a-f]{32}\.json", attachment_name):
+                    raise ValueError("invalid attachment name")
+                self.send_header("Content-Disposition", f'attachment; filename="{attachment_name}"')
             self.end_headers()
             self.wfile.write(raw)
 
@@ -253,9 +258,27 @@ def create_server(root: Path, port: int = 8892, *, queue_type=JobQueue,
             if path == "/":
                 return self.send(200, page, "text/html; charset=utf-8")
             if path == "/health":
-                return self.send(200, {"status": "ok", "mode": health_mode})
+                return self.send(200, {"status": "ok", "mode": health_mode, **(health_extra or {})})
+            proof = re.fullmatch(r"/launcher-proof/([0-9a-f]{64})", self.path)
+            if proof and launcher_proof is not None:
+                origins = self.headers.get_all("Origin", [])
+                if (origins not in ([], [f"http://{self.host()}"])
+                        or self.headers.get("Sec-Fetch-Site", "") not in {"", "same-origin", "none"}):
+                    return self.send(403, {"error": "origin_not_allowed"})
+                return self.send(200, launcher_proof(proof.group(1)))
             if path == "/api/jobs":
                 return self.send(200, {"jobs": queue.list()})
+            export = re.fullmatch(r"/api/jobs/([0-9a-f]{32})/export", self.path)
+            if export and hasattr(queue, "export_bundle"):
+                host = self.host()
+                origins = self.headers.get_all("Origin", [])
+                if (origins not in ([], [f"http://{host}"])
+                        or self.headers.get("Sec-Fetch-Site", "") not in {"", "same-origin", "none"}):
+                    return self.send(403, {"error": "origin_not_allowed"})
+                data = queue.export_bundle(export.group(1))
+                if data is None:
+                    return self.send(404, {"error": "validated_export_unavailable"})
+                return self.send(200, data, attachment_name=f"registered-evidence-{export.group(1)}.json")
             match = re.fullmatch(r"/api/jobs/([0-9a-f]{32})(/evidence)?", path)
             if match:
                 result = queue.evidence(match.group(1)) if match.group(2) else queue.get(match.group(1))
@@ -303,6 +326,12 @@ def create_server(root: Path, port: int = 8892, *, queue_type=JobQueue,
 
     class Server(ThreadingHTTPServer):
         request_queue_size = 32
+        def server_bind(self):
+            if exclusive_bind and os.name == "nt":
+                self.allow_reuse_address = False
+                self.allow_reuse_port = False
+                self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+            super().server_bind()
 
     try:
         server = Server(("127.0.0.1", port), Handler)

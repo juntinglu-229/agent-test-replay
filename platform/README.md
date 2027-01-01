@@ -1,3 +1,35 @@
+# Windows launch and bound evidence export
+
+Use the root PowerShell wrappers from any working directory (replace the path with your checkout path if elsewhere):
+
+```powershell
+./start-registered-workbench.ps1
+./stop-registered-workbench.ps1
+```
+
+By default startup uses the existing Python 3.11+ interpreter, runs the registered panel on http://127.0.0.1:8893/, checks the actual local health/page and opens only that local URL. Use `-NoBrowser` for automated launch, `-Port 8894` for another free port, `-Data data/my-panel` for a separate directory relative to platform/, and `-PythonExe` to specify an already installed interpreter. Stop uses the matching port. No dependencies are installed automatically; see base setup below if runtime is missing. A port occupied by another/unverified listener is refused, not stopped. The launcher uses an owned child nonce, fresh HMAC challenge, exclusive Windows port binding and local control receipt; it does not kill by PID or process name. A stopped child can restart with the same data and preserve completed jobs. This local control assumes the local state directory is trusted. The original P4 entrypoint remains unchanged.
+
+In the registered panel, choose a completed current Run or an explicitly labeled historical Run. Click **下载可核验证据 JSON**. It is unavailable for incomplete, unconfirmed, or mismatched result/database bindings. The file is a small canonical synthetic projection: job/run identity, SHA-256 of the caller request ID (never the raw token), original bound config/result byte hashes, fixed config projection and its hash, measured units, QA/business/fingerprint and recovery counts. Free-text scenario name, runtime paths, raw output/logs, tool scopes and process IDs are omitted. The original config/result hashes are checked by the server against local queue/result/DB, not recomputed from the omitted source inside the projection.
+
+After download, expand the UI verification command and keep the independently confirmed expected identity and hashes separately from the downloaded file. Example syntax from platform/:
+
+```powershell
+python scripts/verify_registered_export.py "<downloaded-file>" --expected-job <job> --expected-request-sha256 <sha256> --expected-run <run> --expected-config-sha256 <sha256> --expected-result-sha256 <sha256> --expected-payload-sha256 <sha256>
+```
+
+The standalone verifier requires all six **external** anchors, strict canonical bytes/schema/types, recomputes projection/payload hashes, independent business fingerprints, recovery summary and target contract. It rejects invalid or rehashed malicious structure and entire substituted old evidence when checked against the intended external anchors. Do not take the expected anchors from the file being verified. This is local integrity and selected-run binding, not a signature, independent raw source attestation, or protection against malicious rewriting of all local state. No real business/production claim.
+
+```powershell
+# From platform/, using unique output folders
+python scripts/registered_launcher_acceptance.py --out evidence/launcher-new
+python scripts/registered_export_browser_acceptance.py --out evidence/export-browser-new
+python -m pytest -q
+```
+
+The accepted Windows candidate passed 218 platform tests, 69 root tests, 53 real browser operations and five actual independently verified evidence downloads; see [delivery acceptance and limits](../docs/DELIVERY.md). Early invalid Host/Origin/scope requests to the synthetic order target are rejected before reading any body; a Windows sender may see the exact 403/400 or a fail-closed disconnect. Header-only exact statuses and zero effects were independently verified; invalid JSON/body fields still require exact errors. The browser script uses installed Playwright Chromium or an explicit existing `--browser-executable`. Windows runtime only; Linux and actual symlink branch are unverified. Prior controlled synthetic target/fault scope remains unchanged.
+
+---
+
 # Registered two-target reliability workbench
 
 The newest local workbench exercises two **fixed synthetic targets** with a shared durable recovery engine: reservation capacity and an order/inventory ledger. Select a normal or deliberately faulty control, or bounded integer stock/capacity and quantity (1 to 8). Each explicit submit starts an actual separate run; history is read-only selection. It keeps the P4 reservation workbench and V5 Replay engine intact.

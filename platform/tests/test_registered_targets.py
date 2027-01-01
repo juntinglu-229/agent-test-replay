@@ -99,8 +99,35 @@ def test_order_target_rejects_untrusted_inputs_and_changed_payload_without_effec
     t=OrderInventoryTarget("normal",8)
     b={"sku":SKU,"quantity":3,"unit_price":PRICE}
     try:
-        for overrides,body,code in [({"Host":"evil.example"},b,403),({"Origin":"http://evil.example"},b,403),
-            ({"X-ATR-Run-Scope":"bad scope"},b,400),({"X-Agent-Tool-Call-ID":"checkout-other"},b,422),
+        import socket,time
+        # Malicious Host/Origin/scope must be rejected before reading a declared
+        # body. On Windows an actively sending client may receive a fail-closed
+        # connection abort instead of the status when unread bytes are discarded.
+        # Header-only proves the exact response; complete finite-body probes
+        # additionally prove zero target side effects independently over HTTP.
+        early=[({"Host":"evil.example"},403),({"Origin":"http://evil.example"},403),
+               ({"X-ATR-Run-Scope":"bad scope"},400)]
+        for overrides,code in early:
+            port=t.server.server_port;raw_body=json.dumps(b).encode()
+            headers={"Host":f"127.0.0.1:{port}","X-ATR-Run-Scope":"scope","X-Agent-Tool-Call-ID":"checkout-scope",
+                     "Content-Type":"application/json","Content-Length":str(len(raw_body))}
+            headers.update(overrides)
+            with socket.create_connection(("127.0.0.1",port),timeout=3) as wire:
+                wire.settimeout(3);started=time.monotonic()
+                request="POST /normal/checkout HTTP/1.1\r\n"+"\r\n".join(k+":"+v for k,v in headers.items())+"\r\n\r\n"
+                wire.sendall(request.encode())
+                assert wire.recv(4096).split(b"\r\n",1)[0].split()[1]==str(code).encode() and time.monotonic()-started<1.8
+            try:
+                assert call(t,"POST","/normal/checkout",b,overrides)[0]==code
+            except (ConnectionAbortedError,ConnectionResetError) as exc:
+                assert getattr(exc,"winerror",None) in (10053,10054)
+            assert t.scopes=={}
+            assert call(t,"GET","/normal/stock")[1]["sold_units"]==0
+            assert call(t,"GET","/normal/orders")[1]["orders"]==[]
+            assert call(t,"GET","/normal/ledger")[1]["entries"]==[] and t.scopes=={}
+        # These paths have read the declared JSON body. Exact status remains
+        # mandatory, with no accepted transport abort.
+        for overrides,body,code in [({"X-Agent-Tool-Call-ID":"checkout-other"},b,422),
             ({},{"sku":SKU,"quantity":True,"unit_price":PRICE},422),
             ({},b'{"sku":"synthetic-order-stock","quantity":2,"quantity":3,"unit_price":7}',400)]:
             assert call(t,"POST","/normal/checkout",body,overrides)[0]==code
