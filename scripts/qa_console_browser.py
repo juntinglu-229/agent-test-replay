@@ -28,6 +28,7 @@ def check(policy,study,out,edge):
         try:
             page.goto(base,wait_until='networkidle');expect(page.locator('.target')).to_have_count(3);expect(page.locator('#run')).to_be_enabled();assert page.locator('#run').bounding_box()['y']+page.locator('#run').bounding_box()['height']<=900;mark('desktop visible CTA')
             page.screenshot(path=str(out/'desktop-first.png'),full_page=True)
+            page.set_viewport_size({'width':390,'height':844});assert page.evaluate('document.documentElement.scrollWidth<=innerWidth');b=page.locator('#run').bounding_box();assert b['y']+b['height']<=844;expect(page.locator('#empty .glyph')).to_have_text('◷');mark('mobile complete first-screen CTA and neutral waiting state');page.screenshot(path=str(out/'mobile-first.png'),full_page=True);page.set_viewport_size({'width':1440,'height':900})
             page.locator('#run').dblclick();first=status('执行完成');expect(page.locator('#comparison')).to_contain_text('3');expect(page.locator('.historyrow')).to_have_count(1);mark('reservation normal real run and duplicate click single job')
             page.locator('#technical summary').click();expect(page.locator('#timeline .event')).to_have_count(4);mark('four actual task timeline')
             download('reservation-normal')
@@ -59,7 +60,7 @@ def check(policy,study,out,edge):
             page.goto(base,wait_until='networkidle');page.set_viewport_size({'width':390,'height':844});assert page.evaluate('document.documentElement.scrollWidth<=innerWidth');mark('mobile no overflow')
             page.locator('.target').nth(1).focus();page.keyboard.press('Enter');expect(page.locator('.target').nth(1)).to_have_attribute('aria-pressed','true');mark('mobile keyboard selection')
             page.locator('.preset').nth(1).focus();page.keyboard.press('Enter');expect(page.locator('.preset').nth(1)).to_have_attribute('aria-pressed','true');mark('mobile keyboard preset')
-            page.locator('#run').focus();page.keyboard.press('Enter');status('已阻断');assert page.evaluate('document.documentElement.scrollWidth<=innerWidth');mark('mobile keyboard actual run')
+            page.locator('#run').focus();page.keyboard.press('Enter');status('已阻断');expect(page.locator('#run')).to_be_enabled();expect(page.locator('#replay')).to_be_enabled();expect(page.locator('#export')).to_be_enabled();assert page.evaluate('document.documentElement.scrollWidth<=innerWidth');mark('mobile keyboard actual run, legitimate next actions enabled')
             page.screenshot(path=str(out/'mobile-fault.png'),full_page=True)
             page.set_viewport_size({'width':768,'height':1024});assert page.evaluate('document.documentElement.scrollWidth<=innerWidth');mark('tablet no overflow')
         finally:
