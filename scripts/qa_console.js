@@ -45,7 +45,7 @@ $('refresh-history').addEventListener('click',loadHistory);
 let pairRows=new Map(),pairEpoch=0,pairReceipt=null,pairBusy=false;
 const pairError={same_run:'请选择两个不同的已完成运行。',different_target:'只能比较同一个目标。请选择相同业务。',different_condition:'测试条件不同。容量、数量或固定政策案例必须一致。',unavailable:'至少一份独立证据不可用或尚未完成，请刷新历史并重选。',unsupported_projection:'目标返回了不支持的字段投影；不生成可能误导的对照。',policy_projection_mismatch:'政策投影与已绑定原证据不一致，请重新运行后选择。',invalid_evidence:'证据无法独立核验，已拒绝生成对照。',invalid_selection:'运行身份无效，重新选择。'};
 function pairMessage(msg=''){ $('pair-alert').textContent=msg;show('pair-alert',!!msg); }
-function pairReset(){pairEpoch++;pairReceipt=null;pairBusy=false;show('pair-empty',true);show('pair-result',false);$('pair-export').disabled=true;$('pair-download-status').textContent='';$('pair-technical').open=false;}
+function pairReset(){pairEpoch++;pairReceipt=null;pairBusy=false;show('pair-empty',true);show('pair-result',false);$('pair-export').disabled=true;$('pair-download-status').textContent='';$('pair-technical').open=false;show('pair-anchor-export',false);show('pair-repro-link',false);$('pair-handoff-note').textContent='';}
 function pairKey(v){return v.kind+':'+v.id;}
 function pairIdentity(v){return v.kind==='registered'?v.export.job_id:v.export.record_id;}
 function pairSelected(){return [pairRows.get($('pair-left').value),pairRows.get($('pair-right').value)];}
@@ -67,6 +67,18 @@ function pairVerifyPreview(r,a,b){
 }
 function pairMode(v){return v==='normal'?'正常控制':v==='faulty'?'故意故障注入':v==='checker-negative'?'故意错误检查器':({'historical-amount':'2025 历史金额','historical-procedure':'2026 历史办理流程','missing-year':'缺少购买年份','conflicting-years':'年份冲突','current-unknown':'2027 资格未知'}[v]||v);}
 function pairFieldValue(v,present,match){return !present?'— 无可靠观测':(match?'✓ ':'! ')+fmt(v);}
+const anchorSchema='qa-independent-anchor-receipt-v1';
+const anchorKeys=['pair_sha256','left_anchor_sha256','right_anchor_sha256'];
+function anchorReceipt(q){return {schema:anchorSchema,pair_sha256:q.sha256,left_anchor_sha256:q.left_anchor_sha256,right_anchor_sha256:q.right_anchor_sha256};}
+function handoffEligible(c){
+ const a=c?.left,b=c?.right,t=c?.condition?.target,qty=c?.condition?.quantity,limit=c?.condition?.limit;
+ if(c?.kind!=='registered'||c.mode!=='controlled_fault_contrast'||a?.mode!=='normal'||b?.mode!=='faulty'||a.state!=='SUCCEEDED'||a.qa!=='PASS'||b.state!=='BLOCKED'||b.qa!=='FAIL'||c.uncertain||c.condition.schema_version!==1||!Number.isInteger(qty)||!Number.isInteger(limit)||qty<1||qty>limit||limit>8)return false;
+ const allowed={reservation_v1:['actual-run:capacity-exceeded|inventory-after','actual-run:reservation-quantity-exceeded|inventory-after','actual-run:retry-idempotency-violation|reserve-retry'],order_inventory_v1:['order:negative-stock|checkout','order:stock-conservation|checkout','order:ledger-reconciliation|checkout','order:retry-idempotency-violation|checkout']}[t];
+ if(!allowed||!Array.isArray(c.fingerprints?.left)||c.fingerprints.left.length||!Array.isArray(c.fingerprints?.right)||!c.fingerprints.right.length||!c.fingerprints.right.every(f=>allowed.includes(f)))return false;
+ const expected={units:qty,available:limit-qty,reused:true,orders:1,ledger:7*qty},fields=t==='reservation_v1'?['units','available','reused']:['units','available','reused','orders','ledger'];
+ if(!Array.isArray(c.fields)||c.fields.length!==fields.length||!c.fields.every((f,i)=>f.key===fields[i]&&f.left_present&&f.right_present&&f.expected===expected[f.key]&&f.left===f.expected&&(f.key==='reused'?typeof f.right==='boolean':Number.isInteger(f.right)&&f.right>=({available:-128,units:1,orders:0,ledger:0}[f.key])&&f.right<=({available:128,units:128,orders:16,ledger:1024}[f.key])))||!c.fields.some(f=>f.right!==f.expected))return false;
+ return [a,b].every(x=>x.trace?.attempts===5&&x.trace?.effects===1);
+}
 function pairRender(r){
  let c=r.comparison,q=r.receipt;show('pair-empty',false);show('pair-result',true);$('pair-export').disabled=false;
  const changes=c.fields.filter(f=>f.change==='different').length,unknown=c.fields.filter(f=>f.change==='unknown').length;
@@ -76,7 +88,9 @@ function pairRender(r){
  const fp=$('pair-fingerprints');fp.replaceChildren(el('strong','独立故障指纹变化'));if(c.fingerprints.comparable)fp.append(el('span','B 新增：'+(c.fingerprints.added.join(' · ')||'无')),el('span','B 消失：'+(c.fingerprints.removed.join(' · ')||'无')));else fp.append(el('span','未知：至少一侧无可靠结果，不推断指纹新增或消失。'),el('span','A 已记录：'+(c.fingerprints.left.join(' · ')||'无')),el('span','B 已记录：'+(c.fingerprints.right.join(' · ')||'无')));
  const filename='qa-compare-'+q.sha256.slice(0,16)+'.json';const cmd='python scripts/qa_compare.py '+filename+' --expected-pair-sha256 '+q.sha256+' --expected-left-anchor-sha256 '+q.left_anchor_sha256+' --expected-right-anchor-sha256 '+q.right_anchor_sha256;
  $('pair-receipt').textContent=JSON.stringify({condition:c.condition,left_trace:c.left.trace,right_trace:c.right.trace,receipt:q,verify:cmd},null,2);
- pairReceipt={receipt:q,filename,path:pairPath(...pairSelected())};
+ const eligible=handoffEligible(c);pairReceipt={receipt:q,filename,path:pairPath(...pairSelected()),eligible};
+ show('pair-anchor-export',eligible);show('pair-repro-link',eligible);
+ $('pair-handoff-note').textContent=eligible?'移交到新工作区：分别保存成对证据和独立核验回执。回执需经可信独立渠道另行核对保存；它不是签名或安全传输证明。':'此对照仅供查看和下载：跨工作区复现只支持固定登记合成目标的正常 A / 故障 B 完整已验结果。';
 }
 $('pair-run').addEventListener('click',async()=>{
  const [a,b]=pairSelected();if(!a||!b||pairValidate(a,b)||pairBusy)return;pairReset();const k=pairEpoch;pairBusy=true;pairMessage('正在核对所选两次运行的独立证据…');pairControls();
@@ -92,9 +106,14 @@ $('pair-export').addEventListener('click',async()=>{
  finally{if(k===pairEpoch&&selected===pairReceipt)$('pair-export').disabled=false;}
 });
 
+$('pair-anchor-export').addEventListener('click',()=>{
+ const current=pairReceipt;if(!current?.eligible)return;
+ const link=el('a');link.href=URL.createObjectURL(new Blob([JSON.stringify(anchorReceipt(current.receipt))+'\n'],{type:'application/json'}));link.download='qa-independent-anchor-'+current.receipt.sha256.slice(0,16)+'.json';document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(link.href),1000);
+ $('pair-download-status').textContent='已另存核验回执。请经独立可信渠道核对保管三项锚，再与成对证据分别交接；回执非签名。';
+});
 /* Portable, user-authorized reproduction: import and preview never submit jobs. */
 let reproEpoch=0,reproPreview=null,reproPending=null,reproActive=null,reproBusy=false,reproHistoryEpoch=0;
-const reproIds=['repro-file','repro-pair-sha','repro-left-sha','repro-right-sha'];
+const reproIds=['repro-file','repro-pair-sha','repro-left-sha','repro-right-sha','repro-receipt-file'];
 const reproErrors={invalid_recipe:'原始证据不符合固定受限复现合同。',invalid_import:'原始文件或独立锚无法验证，请重新核对。',invalid_anchors:'三个独立锚必须为 64 位小写十六进制。',unsupported_pair:'只支持登记合成目标的正常 A / 故障 B 已通过独立校验的成对报告。',identity_conflict:'同一提交身份不能更改原始证据，已拒绝。',corrupt_binding:'持久绑定不完整，停止复现，避免重复任务。',unknown_reproduction:'未找到该复现组。',queue_full:'队列已满，可明确继续未提交部分。',binding_conflict:'绑定冲突，已停止，不能自动重新运行。',submission_error:'暂未确认提交，可按同一身份继续。'};
 const reproLabels={RUNNING:'执行中',PARTIAL:'未完整提交',MATCHED:'已复现 · 一致',DIFFERENT:'已完成 · 结果不同',INDETERMINATE:'无可靠结果'};
 const reproFieldNames={units:'实际业务数量',available:'剩余库存 / 容量',reused:'重试复用原回执',orders:'订单数量',ledger:'账本总额'};
@@ -102,14 +121,28 @@ function reproHash(v){return typeof v==='string'&&/^[a-f0-9]{64}$/.test(v);}
 function reproMessage(msg=''){ $('repro-alert').textContent=msg;show('repro-alert',!!msg); }
 function reproAnchors(){return {pair_sha256:$('repro-pair-sha').value.trim(),left_anchor_sha256:$('repro-left-sha').value.trim(),right_anchor_sha256:$('repro-right-sha').value.trim()};}
 function reproControls(){let ready=$('repro-file').files.length===1&&Object.values(reproAnchors()).every(reproHash);$('repro-preview-btn').disabled=reproBusy||!!reproPending||!ready;$('repro-preview-btn').textContent=reproActive?'再次验证原始证据（不运行）':'验证并预览（不运行）';for(const id of reproIds)$(id).disabled=reproBusy||!!reproPending;$('repro-history').disabled=reproBusy||!!reproPending;$('repro-start').disabled=reproBusy||!!reproPending||!reproPreview||!!reproActive;$('repro-start').textContent=reproActive?'本组已提交':reproPending?'等待提交确认':'开始两次新验证';show('repro-retry',!!reproPending&&!reproBusy);}
-function reproClear(){reproEpoch++;reproPreview=null;reproActive=null;reproPending=null;$('repro-preview-empty').textContent='先独立校验三锚与完整原始证据。预览阶段零任务、零执行。';show('repro-preview-empty',true);show('repro-preview-result',false);show('repro-result',false);show('repro-resume',false);show('repro-open-pair',false);reproMessage();reproControls();}
-for(const id of reproIds)$(id).addEventListener('change',()=>{if(!reproBusy&&!reproPending)reproClear();});
-for(const id of reproIds.slice(1))$(id).addEventListener('input',()=>{if(!reproBusy&&!reproPending)reproClear();});
+function reproClear(){if($('repro-receipt-file').files.length)$('repro-receipt-status').textContent='已选独立回执；当前原证据尚未核验。';reproEpoch++;reproPreview=null;reproActive=null;reproPending=null;$('repro-preview-empty').textContent='先独立校验三锚与完整原始证据。预览阶段零任务、零执行。';show('repro-preview-empty',true);show('repro-preview-result',false);show('repro-result',false);show('repro-resume',false);show('repro-open-pair',false);reproMessage();reproControls();}
+$('repro-file').addEventListener('change',()=>{if(!reproBusy&&!reproPending)reproClear();});
+const anchorInputs=['repro-pair-sha','repro-left-sha','repro-right-sha'];
+for(const id of anchorInputs)for(const event of ['input','change'])$(id).addEventListener(event,()=>{if(!reproBusy&&!reproPending){$('repro-receipt-file').value='';$('repro-receipt-status').textContent='手动输入独立锚。';reproClear();}});
+function parseAnchorReceipt(text){
+ // The bounded schema is deliberately plain ASCII JSON strings only. Reject escapes/duplicate keys before any JSON parser can collapse them.
+ const outer=/^[ \t\r\n]*\{([\s\S]*)\}[ \t\r\n]*$/.exec(text);if(!outer)throw Error('独立回执格式无效。');
+ const entries=outer[1].split(',');if(entries.length!==4)throw Error('独立回执必须仅含 schema 和三项锚。');
+ const values=Object.create(null);for(const entry of entries){const m=/^[ \t\r\n]*"([a-z0-9_]+)"[ \t\r\n]*:[ \t\r\n]*"([a-z0-9-]+)"[ \t\r\n]*$/.exec(entry);if(!m||!['schema',...anchorKeys].includes(m[1])||Object.hasOwn(values,m[1]))throw Error('独立回执字段无效或重复。');values[m[1]]=m[2];}
+ if(values.schema!==anchorSchema||!anchorKeys.every(k=>reproHash(values[k])))throw Error('独立回执 schema 或三项锚无效。');return values;
+}
+$('repro-receipt-file').addEventListener('change',async()=>{
+ if(reproBusy||reproPending)return;reproClear();for(const id of anchorInputs)$(id).value='';$('repro-receipt-status').textContent='';const file=$('repro-receipt-file').files[0];if(!file){reproControls();return;}
+ const k=reproEpoch;reproBusy=true;reproControls();try{if(file.size<1||file.size>1024)throw Error('独立回执须为不超过 1 KiB 的 JSON。');const bytes=await file.arrayBuffer();const raw=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(bytes),v=parseAnchorReceipt(raw);if(k!==reproEpoch)return;anchorInputs.forEach((id,i)=>$(id).value=v[anchorKeys[i]]);$('repro-receipt-status').textContent='已读取三项独立锚；尚未核验证据，尚未运行。请显式验证并预览。';}
+ catch(e){if(k===reproEpoch){$('repro-receipt-file').value='';reproMessage(e.message);}}
+ finally{if(k===reproEpoch){reproBusy=false;reproControls();}}
+});
 async function reproPost(path,data){const r=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data),cache:'no-store'});const v=await r.json();if(!r.ok){const e=Error(reproErrors[v.error]||'本机请求失败（HTTP '+r.status+'）');e.definite=r.status>=400&&r.status<500;throw e;}return v;}
 async function digestBytes(bytes){return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),x=>x.toString(16).padStart(2,'0')).join('');}
 function reproTarget(t){return t==='order_inventory_v1'?'订单库存与账本':t==='reservation_v1'?'预订容量与幂等':'未知目标';}
 function reproValidatePreview(v,anchors){const r=v?.recipe;if(!v?.preview_only||!reproHash(v.recipe_sha256)||!r||r.schema!=='qa-registered-reproduction-v1'||!['reservation_v1','order_inventory_v1'].includes(r.target)||!Number.isInteger(r.limit)||!Number.isInteger(r.quantity)||r.quantity<1||r.quantity>r.limit||r.limit>8||Object.keys(anchors).some(k=>r.source?.[k]!==anchors[k])||r.original?.left_state!=='SUCCEEDED'||r.original?.right_state!=='BLOCKED')throw Error('预览回执与原始证据身份不一致。');return v;}
-function reproRenderPreview(v){const r=v.recipe;$('repro-recipe').textContent=reproTarget(r.target)+' · 容量 '+r.limit+' / 数量 '+r.quantity+' · 已验证原始 A/B；尚未执行。';$('repro-original').replaceChildren(el('strong','原始：正常 A 独立 QA PASS / 故障 B 独立 QA FAIL'),el('p','失败指纹：'+r.original.right_fingerprints.join(' · ')));show('repro-preview-empty',false);show('repro-preview-result',true);}
+function reproRenderPreview(v){const r=v.recipe;$('repro-recipe').textContent=reproTarget(r.target)+' · 容量 '+r.limit+' / 数量 '+r.quantity+' · 已验证原始 A/B；尚未执行。';$('repro-original').replaceChildren(el('strong','原始：正常 A 独立 QA PASS / 故障 B 独立 QA FAIL'),el('p','失败指纹：'+r.original.right_fingerprints.join(' · ')));show('repro-preview-empty',false);show('repro-preview-result',true);if($('repro-receipt-file').files.length)$('repro-receipt-status').textContent='独立锚与当前原证据已核验；预览未执行。';}
 $('repro-preview-btn').addEventListener('click',async()=>{
  if(reproBusy||reproPending)return;reproClear();const k=reproEpoch;reproBusy=true;reproControls();reproMessage('正在核验原始文件和独立锚；不会创建运行。');
  try{const file=$('repro-file').files[0],anchors=reproAnchors();if(!file||file.size<1||file.size>262144)throw Error('请选不超过 256 KiB 的成对 JSON。');const bytes=await file.arrayBuffer();if(await digestBytes(bytes)!==anchors.pair_sha256)throw Error('文件与独立整体 SHA 不一致。');const pair_utf8=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(bytes);const data={pair_utf8,anchors};const v=reproValidatePreview(await reproPost('/api/reproduce/preview',data),anchors);if(k!==reproEpoch)return;reproPreview={data,receipt:v};reproRenderPreview(v);reproMessage();}
@@ -117,7 +150,7 @@ $('repro-preview-btn').addEventListener('click',async()=>{
  finally{if(k===reproEpoch){reproBusy=false;reproControls();}}
 });
 function reproValidate(v,id,sha){if(!v||v.id!==id||!reproHash(v.recipe_sha256)||(sha&&v.recipe_sha256!==sha)||!Object.hasOwn(reproLabels,v.state)||!v.recipe||v.recipe.schema!=='qa-registered-reproduction-v1')throw Error('复现组回执身份不一致。');for(const side of ['left','right'])if(v[side]&&(!/^[a-f0-9]{32}$/.test(v[side].id)||!Object.hasOwn(labels,v[side].state)&&v[side].state!=='FAILED'))throw Error('新运行身份无效。');return v;}
-function reproRender(v){reproActive=v;if(reproPreview&&reproPreview.receipt.recipe_sha256===v.recipe_sha256){$('repro-recipe').textContent=reproTarget(v.recipe.target)+' · 容量 '+v.recipe.limit+' / 数量 '+v.recipe.quantity+' · 原始证据已核验；本组已提交。';}else{$('repro-preview-empty').textContent='当前显示已保存复现组；若需新的复现，请独立重新导入。';}show('repro-result',true);$('repro-status').className='status '+v.state;$('repro-status').textContent=reproLabels[v.state];$('repro-result-summary').textContent=({RUNNING:'正在执行当前工作区的两条独立新运行。',PARTIAL:'至少一条尚未确认提交；不会自动重新运行已接受任务。',MATCHED:'新旧业务观察、独立 QA 与完整失败指纹一致。',DIFFERENT:'新运行已核验，但与原证据存在差异，不能称复现成功。',INDETERMINATE:'至少一条缺少可靠证据；不推断通过或失败。'}[v.state])+(v.failure?' '+(reproErrors[v.failure]||'提交需检查。'):'');
+function reproRender(v){reproActive=v;if(reproPreview&&$('repro-receipt-file').files.length)$('repro-receipt-status').textContent='本次原证据和独立锚已核验；新运行状态见结果。';if(reproPreview&&reproPreview.receipt.recipe_sha256===v.recipe_sha256){$('repro-recipe').textContent=reproTarget(v.recipe.target)+' · 容量 '+v.recipe.limit+' / 数量 '+v.recipe.quantity+' · 原始证据已核验；本组已提交。';}else{$('repro-preview-empty').textContent='当前显示已保存复现组；若需新的复现，请独立重新导入。';}show('repro-result',true);$('repro-status').className='status '+v.state;$('repro-status').textContent=reproLabels[v.state];$('repro-result-summary').textContent=({RUNNING:'正在执行当前工作区的两条独立新运行。',PARTIAL:'至少一条尚未确认提交；不会自动重新运行已接受任务。',MATCHED:'新旧业务观察、独立 QA 与完整失败指纹一致。',DIFFERENT:'新运行已核验，但与原证据存在差异，不能称复现成功。',INDETERMINATE:'至少一条缺少可靠证据；不推断通过或失败。'}[v.state])+(v.failure?' '+(reproErrors[v.failure]||'提交需检查。'):'');
  const jobs=$('repro-jobs');jobs.replaceChildren();for(const [side,name] of [['left','新参考 A · 正常'],['right','新候选 B · 故障']]){const item=el('div');item.append(el('b',name));if(v[side])item.append(el('span',labels[v[side].state]||v[side].state,'status '+stateClass(v[side].state)),el('p','新 ID '+v[side].id.slice(0,12)+'…'));else item.append(el('p','尚未提交'));jobs.append(item);}
  const rows=$('repro-fields');rows.replaceChildren();const fresh=v.fresh,original=v.recipe.original;
  show('repro-comparison',!!fresh);show('repro-fingerprint',!!fresh);

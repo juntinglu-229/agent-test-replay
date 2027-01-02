@@ -50,8 +50,16 @@ def check(policy,out,edge):
             expect(page.locator('#pair-fingerprints')).to_contain_text('order:retry-idempotency-violation|checkout');assert page.locator('#result-title').text_content()==original;mark('actual 3→6, five changed fields and fingerprint; current run untouched')
             page.locator('#pair-compare').scroll_into_view_if_needed();page.screenshot(path=str(out/'desktop-pair.png'),full_page=False);page.locator('#pair-compare').screenshot(path=str(out/'comparison-card.png'))
             download('order-normal-vs-fault',pair)
-            reverse=compare(b,a,'受控故障对照');expect(page.locator('#pair-fingerprints')).to_contain_text('B 消失：order:retry-idempotency-violation|checkout');mark('swapped direction explains removal')
-            same=compare(a,r,'同条件复测');expect(page.locator('#pair-summary')).to_contain_text('0 项观测不同');mark('same-mode independent repeat verified')
+            expect(page.locator('#pair-anchor-export')).to_be_visible();expect(page.locator('#pair-repro-link')).to_be_visible()
+            expect(page.locator('#pair-handoff-note')).to_contain_text('可信独立渠道')
+            page.locator('#pair-anchor-export').focus()
+            with page.expect_download() as d:page.keyboard.press('Enter')
+            handoff=out/'order-independent-anchor.json';d.value.save_as(handoff);actual=json.loads(handoff.read_bytes());q=pair['receipt']
+            assert actual=={'schema':'qa-independent-anchor-receipt-v1','pair_sha256':q['sha256'],'left_anchor_sha256':q['left_anchor_sha256'],'right_anchor_sha256':q['right_anchor_sha256']}
+            assert verify_pair((out/'order-normal-vs-fault.json').read_bytes(),actual['pair_sha256'],actual['left_anchor_sha256'],actual['right_anchor_sha256'])['verified']
+            mark('separate keyboard receipt download: exact four fields and verified against actual paired download')
+            reverse=compare(b,a,'受控故障对照');expect(page.locator('#pair-fingerprints')).to_contain_text('B 消失：order:retry-idempotency-violation|checkout');expect(page.locator('#pair-anchor-export')).not_to_be_visible();expect(page.locator('#pair-repro-link')).not_to_be_visible();expect(page.locator('#pair-handoff-note')).to_contain_text('仅供查看');mark('swapped direction explains removal and hides handoff')
+            same=compare(a,r,'同条件复测');expect(page.locator('#pair-summary')).to_contain_text('0 项观测不同');expect(page.locator('#pair-anchor-export')).not_to_be_visible();expect(page.locator('#pair-repro-link')).not_to_be_visible();mark('same-mode independent repeat verified; handoff hidden')
             download('order-normal-vs-repeat',same)
             select(a,a);expect(page.locator('#pair-run')).to_be_disabled();expect(page.locator('#pair-alert')).to_contain_text('两个不同');expect(page.locator('#pair-result')).not_to_be_visible();mark('same-run refusal')
             other,_=run(0,0,'执行完成');select(a,other);expect(page.locator('#pair-run')).to_be_disabled();expect(page.locator('#pair-alert')).to_contain_text('同一个目标');mark('actual different target refused')
@@ -64,12 +72,12 @@ def check(policy,out,edge):
                 page.wait_for_timeout(10)
             assert page.evaluate('window.delayPair===false');select(a,r);page.locator('#pair-run').click();expect(page.locator('#pair-summary')).to_contain_text('同条件复测');page.wait_for_timeout(850);expect(page.locator('#pair-summary')).to_contain_text('0 项观测不同');mark('actual delayed old comparison cannot overwrite selection')
             p1,_=run(2,2,'校验通过');p2,_=run(2,2,'校验通过');mark('two actual policy safe refusals')
-            pp=compare(p1,p2,'同条件复测');expect(page.locator('#pair-fields')).to_contain_text('purchase_date');expect(page.locator('#pair-summary')).to_contain_text('0 项观测不同');mark('actual typed policy same-case comparison')
+            pp=compare(p1,p2,'同条件复测');expect(page.locator('#pair-fields')).to_contain_text('purchase_date');expect(page.locator('#pair-summary')).to_contain_text('0 项观测不同');expect(page.locator('#pair-anchor-export')).not_to_be_visible();expect(page.locator('#pair-repro-link')).not_to_be_visible();mark('actual typed policy same-case comparison; handoff hidden')
             download('policy-missing-year-repeat',pp)
             neg,_=run(2,5,'契约不满足');select(p1,neg);expect(page.locator('#pair-run')).to_be_disabled();expect(page.locator('#pair-alert')).to_contain_text('固定政策案例必须一致');mark('different actual policy checker/case refusal')
             # Mobile selection recovery and keyboard comparison, not a layout-only screenshot.
             page.set_viewport_size({'width':390,'height':844});assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
-            select(a,b);page.locator('#pair-run').focus();page.keyboard.press('Enter');expect(page.locator('#pair-summary')).to_contain_text('受控故障对照');expect(page.locator('#pair-export')).to_be_enabled();assert page.evaluate('document.documentElement.scrollWidth<=innerWidth');mark('390px keyboard recovery and actual compare without horizontal overflow')
+            select(a,b);page.locator('#pair-run').focus();page.keyboard.press('Enter');expect(page.locator('#pair-summary')).to_contain_text('受控故障对照');expect(page.locator('#pair-export')).to_be_enabled();assert page.evaluate('document.documentElement.scrollWidth<=innerWidth');expect(page.locator('#pair-anchor-export')).to_be_visible();expect(page.locator('#pair-repro-link')).to_be_visible();mark('390px keyboard recovery and actual compare without horizontal overflow; eligible handoff restored')
             page.locator('#pair-compare').screenshot(path=str(out/'mobile-comparison-card.png'));page.locator('#pair-compare').scroll_into_view_if_needed();page.screenshot(path=str(out/'mobile-pair.png'),full_page=False)
             page.set_viewport_size({'width':768,'height':1024});assert page.evaluate('document.documentElement.scrollWidth<=innerWidth');mark('tablet no horizontal overflow')
             assert len(engine.history())==8;mark('comparison and downloads do not create jobs')

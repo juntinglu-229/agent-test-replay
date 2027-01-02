@@ -5,7 +5,7 @@ from playwright.sync_api import sync_playwright,expect
 from qa_console import serve,sha
 from qa_compare import verify_pair
 
-def check(source_pair,source_receipt,out,edge):
+def check(source_pair,source_receipt,out,edge,handoff_receipt=None):
     out=Path(out).resolve();out.mkdir(parents=True,exist_ok=False);handoff=out/'handoff';handoff.mkdir();dest=out/'destination'
     source_pair=Path(source_pair).resolve();source_receipt=Path(source_receipt).resolve();original=source_pair.read_bytes();receipt_bytes=source_receipt.read_bytes();receipt=json.loads(receipt_bytes)
     assert verify_pair(original,receipt['sha256'],receipt['left_anchor_sha256'],receipt['right_anchor_sha256'])['verified']
@@ -22,7 +22,26 @@ def check(source_pair,source_receipt,out,edge):
                 page.locator('#repro-preview-btn').click();expect(page.locator('#repro-alert')).to_contain_text('整体 SHA 不一致');assert not c.history() and not c.reproduction.history();mark('wrong original hash rejected with zero tasks')
                 page.locator('#repro-pair-sha').fill(receipt['sha256']);page.locator('#repro-preview-btn').click();expect(page.locator('#repro-preview-result')).to_be_visible();expect(page.locator('#repro-recipe')).to_contain_text('容量 8 / 数量 3');expect(page.locator('#repro-start')).to_be_enabled();assert not c.history() and not c.reproduction.history();mark('actual file and separate three anchors validated, preview zero tasks')
                 page.locator('#repro-left-sha').fill('0'*64);expect(page.locator('#repro-start')).to_be_disabled();expect(page.locator('#repro-preview-result')).not_to_be_visible();assert not c.history();mark('changed input invalidates prior preview')
-                page.locator('#repro-left-sha').fill(receipt['left_anchor_sha256']);page.locator('#repro-preview-btn').click();expect(page.locator('#repro-start')).to_be_enabled();page.locator('#reproduce').screenshot(path=str(out/'desktop-preview.png'))
+                page.locator('#repro-left-sha').fill(receipt['left_anchor_sha256']);page.locator('#repro-preview-btn').click();expect(page.locator('#repro-start')).to_be_enabled()
+                if handoff_receipt:
+                    # These actual bytes were produced with a separate source UI download.
+                    hr=Path(handoff_receipt).read_bytes();v=json.loads(hr)
+                    assert v=={'schema':'qa-independent-anchor-receipt-v1','pair_sha256':receipt['sha256'],'left_anchor_sha256':receipt['left_anchor_sha256'],'right_anchor_sha256':receipt['right_anchor_sha256']}
+                    def input_receipt(raw):page.locator('#repro-receipt-file').set_input_files({'name':'independent.json','mimeType':'application/json','buffer':raw})
+                    def zero():assert not c.history() and not c.reproduction.history()
+                    invalid=[b'{}',b'x'*1025,b'\xef\xbb\xbf'+hr,hr.replace(b'"schema":',b'"schema":"x","schema":',1),hr.replace(b'"schema":',b'"\\u0073chema":',1),json.dumps({**v,'unexpected':'x'}).encode(),json.dumps({**v,'left_anchor_sha256':1}).encode()]
+                    for raw in invalid:
+                        input_receipt(raw);expect(page.locator('#repro-alert')).to_be_visible();expect(page.locator('#repro-start')).to_be_disabled();expect(page.locator('#repro-preview-btn')).to_be_disabled();expect(page.locator('#repro-pair-sha')).to_have_value('');zero()
+                    mark('actual malformed duplicate escaped BOM oversize extra nonstring receipts reject; stale preview invalidated, zero jobs')
+                    # Same bytes from another independent receipt file are not identity proof for this pair.
+                    input_receipt(json.dumps({**v,'pair_sha256':'0'*64}).encode());expect(page.locator('#repro-preview-btn')).to_be_enabled();page.locator('#repro-preview-btn').click();expect(page.locator('#repro-alert')).to_be_visible();expect(page.locator('#repro-start')).to_be_disabled();zero();mark('stale whole-pair anchor rejects with zero jobs')
+                    input_receipt(json.dumps({**v,'left_anchor_sha256':v['right_anchor_sha256'],'right_anchor_sha256':v['left_anchor_sha256']}).encode());expect(page.locator('#repro-preview-btn')).to_be_enabled();page.locator('#repro-preview-btn').click();expect(page.locator('#repro-alert')).to_be_visible();expect(page.locator('#repro-start')).to_be_disabled();zero();mark('swapped valid-format anchors rejected by existing backend, zero jobs')
+                    input_receipt(hr);expect(page.locator('#repro-receipt-status')).to_contain_text('尚未核验证据');expect(page.locator('#repro-pair-sha')).to_have_value(v['pair_sha256']);expect(page.locator('#repro-start')).to_be_disabled();zero();mark('separately selected actual independent receipt only fills anchors and does not execute')
+                    page.locator('#repro-preview-btn').focus();page.keyboard.press('Enter');expect(page.locator('#repro-start')).to_be_enabled();zero();mark('keyboard explicit preview of verified receipt produces zero jobs')
+                    page.locator('#repro-left-sha').fill('0'*64);expect(page.locator('#repro-receipt-file')).to_have_value('');expect(page.locator('#repro-start')).to_be_disabled();zero();mark('manual edit clears receipt and invalidates prior preview')
+                    input_receipt(hr);expect(page.locator('#repro-preview-btn')).to_be_enabled();page.locator('#repro-preview-btn').click();expect(page.locator('#repro-start')).to_be_enabled();zero()
+                    expect(page.locator('#repro-receipt-status')).to_contain_text('已核验；预览未执行');page.locator('#reproduce').screenshot(path=str(out/'desktop-receipt-preview.png'))
+                page.locator('#reproduce').screenshot(path=str(out/'desktop-preview.png'))
                 # Lose only the first real start response; the actual server processes it first.
                 dropped=[]
                 def lose(route):
@@ -61,4 +80,4 @@ def check(source_pair,source_receipt,out,edge):
     (out/'browser-report.json').write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding='utf8');return report
 
 if __name__=='__main__':
-    p=argparse.ArgumentParser();p.add_argument('--source-pair',type=Path,required=True);p.add_argument('--source-receipt',type=Path,required=True);p.add_argument('--out',type=Path,required=True);p.add_argument('--edge',type=Path,required=True);a=p.parse_args();print(json.dumps(check(a.source_pair,a.source_receipt,a.out,a.edge),ensure_ascii=False))
+    p=argparse.ArgumentParser();p.add_argument('--source-pair',type=Path,required=True);p.add_argument('--source-receipt',type=Path,required=True);p.add_argument('--out',type=Path,required=True);p.add_argument('--edge',type=Path,required=True);p.add_argument('--handoff-receipt',type=Path);a=p.parse_args();print(json.dumps(check(a.source_pair,a.source_receipt,a.out,a.edge,a.handoff_receipt),ensure_ascii=False))

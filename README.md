@@ -144,3 +144,7 @@ The [paired QA comparison](docs/QA-COMPARE.md) adds a read-only reference A / ca
 ## Portable registered pair reproduction
 
 The [portable reproduction flow](docs/QA-REPRODUCE.md) imports an explicitly chosen verified registered normal/fault comparison and three independent anchors, previews a bounded recipe without running, then submits two fresh independent synthetic jobs only on explicit authorization. Durable same-ID recovery and existing paired proof let another local workspace reproduce the observed controlled failure without arbitrary inputs or retaining the source package.
+
+### Independent receipt handoff
+
+For a compatible normal-A/fault-B registered comparison, export the paired evidence and separately save the small independent anchor receipt; verify and preserve the three anchors through a trusted independent channel. In another local workspace, explicitly choose the evidence and separately verified receipt, or enter the hashes manually. Preview remains read-only; start still uses the existing strict server verifier and explicit authorization. This is unsigned local evidence, not secure transport. See [portable reproduction](docs/QA-REPRODUCE.md).
