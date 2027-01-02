@@ -18,6 +18,7 @@ from agent_test_replay.http_workbench import V5Store, _scenario_from_request
 from policy_real_acceptance import Policy, config, canonical, pointer
 from policy_workbench import execute_policy, strict_json_equal
 from pocketbase_report import load as load_study, render as render_study
+from qa_compare import from_console as compare_records, CompareError
 
 ID = re.compile(r'[a-f0-9]{32}')
 KINDS = {'registered', 'policy'}
@@ -417,6 +418,15 @@ def serve(root,policy=None,port=0,study=None):
                     rows,_,_=load_study(console.study);return self.send(200,{'cases':[{'version':v,'case':c,'status':r['observed']['status'],'http':r['observed']['http'],'count':r['observed']['count'],'expected':r['expected_count']} for (v,c),r in rows.items()]})
                 if p=='/api/catalog':return self.send(200,console.catalog())
                 if p=='/api/history':return self.send(200,{'runs':console.history()})
+                pair=re.fullmatch(r'/api/compare/(registered|policy)/([a-f0-9]{32})/([a-f0-9]{32})(/export)?',p or '')
+                if pair:
+                    kind,left,right,action=pair.groups()
+                    try:raw,projection,receipt=compare_records(console,kind,left,right)
+                    except CompareError as error:return self.send(422,{'error':error.code})
+                    except (ValueError,KeyError,TypeError,AttributeError,RecursionError,OverflowError):return self.send(422,{'error':'invalid_evidence'})
+                    if action:return self.send(200,raw,'application/json',f"qa-compare-{receipt['sha256'][:16]}.json")
+                    return self.send(200,{'selection':{'kind':kind,'left':left,'right':right},'comparison':projection,'receipt':receipt})
+
                 m=re.fullmatch(r'/api/runs/(registered|policy)/([a-f0-9]{32})(/export)?',p or '')
                 if m:
                     kind,ident,action=m.groups();r=console.get(kind,ident)
@@ -427,7 +437,7 @@ def serve(root,policy=None,port=0,study=None):
                         return self.send(200,raw,'application/json',r['export']['filename'])
                     return self.send(200,r)
                 return self.send(404,{'error':'not found'})
-            except (ValueError,KeyError,TypeError,OSError,sqlite3.Error):return self.send(500,{'error':'local evidence unavailable'})
+            except (ValueError,KeyError,TypeError,OSError,sqlite3.Error,RecursionError,OverflowError):return self.send(500,{'error':'local evidence unavailable'})
         def do_POST(self):
             self.close_connection=True
             if not self.host():return self.send(403,{'error':'local Host required'})

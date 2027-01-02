@@ -136,3 +136,7 @@ See [verified delivery scope and known limitations](docs/DELIVERY.md).
 ## Unified local QA Studio
 
 The [QA Studio](docs/QA-CONSOLE.md) is a separate user-facing entry with a complete target → fixed scenario → actual run → diagnosis → independent replay → evidence workflow, and recorded real PocketBase comparison. Run `python -B scripts/qa_console.py --out workbench-data/qa-studio --port 8895` and open http://127.0.0.1:8895/; optional actual-policy and recorded-study connectors are described in the guide. Existing 8893/8894/V5 entry points remain unchanged.
+
+## Paired run comparison
+
+The [paired QA comparison](docs/QA-COMPARE.md) adds a read-only reference A / candidate B workflow for independently bound completed runs, fixed-condition eligibility, directed observed differences and offline verification of both original evidence packages with separate external anchors. Controlled faults, repeated runs and uncertain results remain distinct. Existing single-run and recorded historical study entries remain unchanged.
