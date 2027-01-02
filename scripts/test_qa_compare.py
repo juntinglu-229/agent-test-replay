@@ -140,3 +140,35 @@ def test_policy_projection_strict_types_and_privacy_unit():
 def test_compare_strict_json_limits():
     for raw in (b'{"a":1,"a":2}',b'{"x":NaN}',b'{"x":Infinity}',b' '*262145):
         with pytest.raises((CompareError,ValueError)):strict_load(raw)
+
+
+def test_actual_capacity_mismatch_refuses_valid_second_run(actual_registered):
+    base,c,a,b,repeat,changed,other=actual_registered
+    different_capacity=run_registered(base,'order_inventory_v1','normal',limit=7,quantity=3)
+    assert different_capacity['state']=='SUCCEEDED' and different_capacity['config']['limit']==7
+    assert a['config']['quantity']==different_capacity['config']['quantity']==3 and a['config']['limit']==8
+    for suffix in ('','/export'):
+        code,data=json_req(base,compare_path(a,different_capacity)+suffix)
+        assert code==422 and data=={'error':'different_condition'}
+
+
+def test_actual_persisted_result_bytes_tamper_refuses_and_recovers(actual_registered):
+    # The module-scoped temporary store is owned solely by this test suite.
+    # Never operate on a running user's workbench, and restore exact original bytes.
+    base,c,a,b,repeat,changed,other=actual_registered
+    path=c.registered.root/b['id']/'result.json'
+    original=path.read_bytes()
+    candidate=json.loads(original);candidate['units_observed']=3
+    tampered=canonical(candidate)+b'\n'
+    assert tampered!=original
+    prior_ids={v['id'] for v in c.registered.list()}
+    try:
+        path.write_bytes(tampered)
+        for suffix in ('','/export'):
+            code,data=json_req(base,compare_path(a,b)+suffix)
+            assert code==422 and data=={'error':'unavailable'}
+        assert {v['id'] for v in c.registered.list()}==prior_ids
+    finally:path.write_bytes(original)
+    assert path.read_bytes()==original
+    v,raw=fetch_pair(base,a,b)
+    assert v['comparison']['right']['state']=='BLOCKED' and v['comparison']['fields'][0]['right']==6
