@@ -62,13 +62,18 @@ def bound_packages(out):
         packages=[]
         for row in summary['rows']:
             version,case=row['version'],row['case'];original=by_id[row['record_id']];repeat=by_id[row['repeat_record_id']]
-            if original[2]!='execute' or repeat[2]!='replay' or repeat[4]!=original[0] or original[1]!=repeat[1]:raise ValueError('persisted parent link mismatch')
+            if original[2]!='execute' or original[4] is not None or repeat[2]!='replay' or repeat[4]!=original[0] or original[1]!=repeat[1]:raise ValueError('persisted parent link mismatch')
             a,b=json.loads(original[5]),json.loads(repeat[5]);target=a['scenario']['initial_fixture']['http_target'];match=re.fullmatch(r'http://127\.0\.0\.1:([0-9]+)',target['base_url'])
-            if not match or canonical(a['scenario'])!=canonical(asdict(fixed_scenario(version,case,int(match.group(1))))) or canonical(b['scenario'])!=canonical(a['scenario']):raise ValueError('persisted exact fixed scenario mismatch')
+            if not match or original[1]!=a['scenario']['target_id'] or canonical(a['scenario'])!=canonical(asdict(fixed_scenario(version,case,int(match.group(1))))) or canonical(b['scenario'])!=canonical(a['scenario']):raise ValueError('persisted exact fixed scenario mismatch')
             pa,pb=project(version,case,a['run']),project(version,case,b['run'])
             for k in ('http','status','run_id','event_id','observed_codes','observed_count','fingerprint','request_attempts','semantic_oracle_pass'):
-                if pa[k]!=row[k]:raise ValueError('summary and persisted event mismatch')
+                if not strict_json_equal(pa[k],row[k]):raise ValueError('summary and persisted event mismatch')
             if not observed_match(pa,pb) or b['extra'].get('replay_matches') is not True or pb['run_id']!=row['repeat_run_id'] or pb['event_id']!=row['repeat_event_id']:raise ValueError('persisted replay mismatch')
+            for proj,db_row in ((pa,original),(pb,repeat)):
+                status,fp,oracle=derive(proj['observed_codes'],proj['observed_count'],case)
+                if proj['http']!='200' or proj['status']!=status or db_row[3]!=status or proj['fingerprint']!=fp or proj['semantic_oracle_pass'] is not oracle:raise ValueError('persisted status or fingerprint differs from independent actual projection')
+            expected_violation=(version,case)==('0.22.7','escaped-literal-percent')
+            if pa['status']!=('VIOLATION' if expected_violation else 'PASSED') or (expected_violation and pa['observed_codes']!=['code%']):raise ValueError('actual persisted release regression matrix differs from preregistration')
             p={'schema':SCHEMA,'version':version,'upstream_commit':PINS[version]['commit'],'archive_sha256':PINS[version]['archive_sha256'],'case':case,'query':CASES[case][0],
                'expected_codes':list(CASES[case][1]),'expected_count':len(CASES[case][1]),'observed':{'http':pa['http'],'status':pa['status'],'codes':pa['observed_codes'],'count':pa['observed_count'],'fingerprint':pa['fingerprint'],'request_attempts':pa['request_attempts'],'semantic_oracle_pass':pa['semantic_oracle_pass']},
                'record_id':original[0],'run_id':pa['run_id'],'event_id':pa['event_id'],'repeat_record_id':repeat[0],'repeat_run_id':pb['run_id'],'repeat_event_id':pb['event_id'],'repeat_matched':True}
@@ -86,7 +91,8 @@ def export_study(out):
 def replay(path,version,case,record,hash_value,assets,out):
     package=verify(path,version,case,record,hash_value);out=Path(out).resolve();out.mkdir(parents=True,exist_ok=False);target=Target(version,assets,out/'owned-target')
     try:
-        target.start();target.seed();before=target.assert_fixture();target.assert_owned_local();_,run=execute(version,case,target.port);actual=project(version,case,run);after=target.assert_fixture();assert after==before
+        target.start();target.seed();before=target.assert_fixture();target.assert_owned_local();_,run=execute(version,case,target.port);actual=project(version,case,run);after=target.assert_fixture()
+        if after!=before:raise ValueError('actual fixture changed during replay')
         keys={'http':'http','status':'status','codes':'observed_codes','count':'observed_count','fingerprint':'fingerprint','request_attempts':'request_attempts','semantic_oracle_pass':'semantic_oracle_pass'}
         matched=all(strict_json_equal(package['observed'][k],actual[v]) for k,v in keys.items());result={'replay_matches':matched,'version':version,'case':case,'run_id':actual['run_id'],'event_id':actual['event_id'],'observed':{k:actual[v] for k,v in keys.items()},'listener':target.listener,'fixture_unchanged':after==before,'owned_loopback_connection_samples':target.connection_checks}
     finally:target.stop()

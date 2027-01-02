@@ -21,11 +21,14 @@ def check(study,out,edge):
                 with page.expect_download() as pending:card.locator('.download').click()
                 a=anchors[(v,'escaped-literal-percent')];path=out/a['file'];pending.value.save_as(path);verify(path,v,a['case'],a['record_id'],a['sha256']);downloads.append({'version':v,'file':path.name,'sha256':sha(path.read_bytes()),'record_id':a['record_id']});actions.append('actual download and independent verify '+v)
             page.screenshot(path=str(out/'desktop.png'),full_page=True)
-            page.set_viewport_size({'width':390,'height':844});assert page.evaluate('document.documentElement.scrollWidth<=innerWidth');actions.append('mobile no horizontal overflow')
+            page.set_viewport_size({'width':390,'height':844});
+            if not page.evaluate('document.documentElement.scrollWidth<=innerWidth'):raise ValueError('mobile horizontal overflow')
+            actions.append('mobile no horizontal overflow')
             detail=cards['0.22.7'].locator('summary');detail.focus();page.keyboard.press('Enter');expect(cards['0.22.7'].locator('details')).not_to_have_attribute('open','');actions.append('mobile keyboard details')
             page.screenshot(path=str(out/'mobile.png'),full_page=True)
         finally:browser.close()
-    assert not errors and not external,(errors,external);report={'actions':actions,'downloads':downloads,'page_errors':errors,'external_requests':external};write(out/'browser-summary.json',report);return report
+    if errors or external:raise ValueError('browser had errors or external requests')
+    report={'actions':actions,'downloads':downloads,'page_errors':errors,'external_requests':external};write(out/'browser-summary.json',report);return report
 
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('--study',required=True,type=Path);p.add_argument('--out',required=True,type=Path);p.add_argument('--edge',required=True,type=Path);a=p.parse_args();print(json.dumps(check(a.study,a.out,a.edge)))

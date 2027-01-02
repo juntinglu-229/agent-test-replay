@@ -68,3 +68,19 @@ def test_unverified_asset_refused_before_any_executable_or_extract(tmp_path):
     assert t.child is None and not t.out.exists()
     with pytest.raises(ValueError):unpack('0.22.7',b'not official',tmp_path/'unpack')
     assert not (tmp_path/'unpack').exists()
+
+
+def test_fixture_gate_cannot_be_disabled_with_python_optimize(tmp_path):
+    import subprocess,sys
+    code='''import sys
+sys.path.insert(0,'scripts')
+import pocketbase_regression as m
+x=m.Target('0.22.7','.', '.')
+x.assert_owned_local=lambda:None
+m.request=lambda *a,**k:(200,{'totalItems':1,'items':[{'code':'code%'}]})
+try:x.assert_fixture()
+except ValueError:print('explicit fixture refusal')
+else:raise SystemExit(9)
+'''
+    p=subprocess.run([sys.executable,'-O','-B','-c',code],capture_output=True,text=True,timeout=10)
+    assert p.returncode==0 and 'explicit fixture refusal' in p.stdout

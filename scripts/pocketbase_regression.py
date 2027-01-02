@@ -118,8 +118,9 @@ class Target:
         del auth,password
         self.assert_fixture()
     def assert_fixture(self):
-        self.assert_owned_local();code,data=request(self.base,LIST_PATH+'?sort=code&fields=code');assert code==200 and type(data.get('totalItems')) is int and data['totalItems']==len(CODES)
-        assert strict_json_equal(data['items'],[{'code':x} for x in CODES]);return {'http':code,'total_items':data['totalItems'],'codes':[i['code'] for i in data['items']]}
+        self.assert_owned_local();code,data=request(self.base,LIST_PATH+'?sort=code&fields=code')
+        if code!=200 or type(data) is not dict or type(data.get('totalItems')) is not int or data['totalItems']!=len(CODES) or not strict_json_equal(data.get('items'),[{'code':x} for x in CODES]):raise ValueError('actual synthetic fixture differs from preregistration')
+        return {'http':code,'total_items':data['totalItems'],'codes':[i['code'] for i in data['items']]}
 
 
 def config(version,case,port):
@@ -173,12 +174,15 @@ def run_study(assets,out):
                 repeat_record=store.save_run('replay',scenario2,run2,parent_id=record,extra={'replay_matches':same})
                 row.update(record_id=record,repeat_record_id=repeat_record,repeat_run_id=repeat['run_id'],repeat_event_id=repeat['event_id'],replay_matches=same)
                 rows.append(row)
-            final=target.assert_fixture();assert final==initial
+            final=target.assert_fixture()
+            if final!=initial:raise ValueError('actual fixture changed during read-only study')
             targets.append({'version':version,'pin':PINS[version],'listener':target.listener,'health':target.health,'setup':target.setup,'initial_fixture':initial,'final_fixture':final,'owned_loopback_connection_samples':target.connection_checks})
         finally:target.stop()
         targets[-1]['owned_exit_code']=target.exit_code
     expected=all(r['status']=='VIOLATION' and not r['semantic_oracle_pass'] if (r['version'],r['case'])==('0.22.7','escaped-literal-percent') else r['status']=='PASSED' and r['semantic_oracle_pass'] for r in rows)
-    expected=expected and all(r['http']=='200' and r['replay_matches'] and r['request_attempts']==1 for r in rows)
+    expected=expected and len(rows)==10 and {(r['version'],r['case']) for r in rows}=={(v,c) for v in PINS for c in CASES} and all(r['http']=='200' and r['replay_matches'] is True and r['request_attempts']==1 for r in rows)
+    old=next((r for r in rows if (r['version'],r['case'])==('0.22.7','escaped-literal-percent')),None)
+    expected=expected and old is not None and old['observed_codes']==['code%']
     report={'schema':'pocketbase-4704-study-v1','known_upstream_issue':'https://github.com/pocketbase/pocketbase/discussions/4704','comparison':'same one-request response per case, status-only vs fixed semantic checker; no general detection superiority','primary_requests':len(rows),'repeat_requests':len(rows),'setup_and_fixture_requests_excluded':True,'targets':targets,'rows':rows,'preregistered_matrix_satisfied':expected}
     write(out/'summary.json',report)
     return report
