@@ -1,3 +1,9 @@
+# Real local policy application integration
+
+An isolated fixed-policy integration exercises the actual pinned offline Policy application through existing Replay HTTP mechanisms, with a strict new local endpoint, controlled real outage/recovery and verifiable synthetic exports. See [the local integration demonstration, commands and limits](docs/POLICY-INTEGRATION.md). Original V5 and the registered reliability platform remain unchanged.
+
+---
+
 # Agent Test Replay
 
 A locally runnable, constraint-aware regression workbench for reproducing failures in stateful APIs. Record a structured scenario and its operation/state evidence, replay the original execution against a fresh state, then shrink the failure-inducing sequence without losing its stable business-constraint fingerprint.
