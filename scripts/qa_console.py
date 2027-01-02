@@ -6,7 +6,7 @@ from contextlib import contextmanager
 from dataclasses import asdict
 from hashlib import sha256
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-import json, re, socket, sqlite3, subprocess, sys, threading, time, uuid
+import json, os, re, socket, sqlite3, subprocess, sys, threading, time, uuid
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -221,22 +221,57 @@ class PolicyEngine:
         self.executor.shutdown(wait=True)
         if self.policy:self.policy.stop()
 
+class DirectoryLease:
+    """OS-local exclusive ownership; held for the complete Console lifetime."""
+    def __init__(self,root):
+        path=root/'.qa-console.lock'
+        if path.is_symlink() or (path.exists() and not path.is_file()):
+            raise ValueError('unsafe console lock path')
+        self.handle=path.open('a+b')
+        try:
+            self.handle.seek(0)
+            if os.name=='nt':
+                import msvcrt
+                msvcrt.locking(self.handle.fileno(),msvcrt.LK_NBLCK,1)
+            else:
+                import fcntl
+                fcntl.flock(self.handle,fcntl.LOCK_EX|fcntl.LOCK_NB)
+            self.handle.seek(0,2)
+            if self.handle.tell()==0:
+                self.handle.write(b'0');self.handle.flush()
+        except BaseException as error:
+            self.handle.close()
+            raise RuntimeError('console directory already owned or lock unavailable') from error
+
+    def close(self):
+        if not self.handle.closed:self.handle.close()
+
+
 class Console:
     def __init__(self,root,policy_path=None,study=None):
         self.study=Path(study).resolve() if study else None
         if self.study:load_study(self.study)
         self.root=Path(root).resolve();self.root.mkdir(parents=True,exist_ok=True)
         marker=self.root/'console-namespace.json';expected={'schema':SCHEMA}
-        if marker.exists():
-            if marker.is_symlink() or json.loads(marker.read_bytes())!=expected:raise ValueError('wrong console data namespace')
-        else:
-            if any(self.root.iterdir()):raise ValueError('use a separate empty console data directory')
-            marker.write_bytes(canonical(expected))
-        self.registered=RegisteredJobQueue(self.root/'registered');self.bind_db=self.root/'request-bindings.sqlite3';self.lock=threading.RLock()
+        # Refuse an unrelated directory rather than inserting our marker or lock file.
+        if not marker.exists() and any(p.name!='.qa-console.lock' for p in self.root.iterdir()):
+            raise ValueError('use a separate empty console data directory')
+        self.lease=DirectoryLease(self.root)
+        self.registered=None;self.policy=None
         try:
+            if marker.exists():
+                if marker.is_symlink() or json.loads(marker.read_bytes())!=expected:raise ValueError('wrong console data namespace')
+            else:
+                if any(p.name!='.qa-console.lock' for p in self.root.iterdir()):raise ValueError('use a separate empty console data directory')
+                marker.write_bytes(canonical(expected))
+            self.registered=RegisteredJobQueue(self.root/'registered');self.bind_db=self.root/'request-bindings.sqlite3';self.lock=threading.RLock()
             with connect(self.bind_db) as db:db.execute('create table if not exists binding(id text primary key,request_json text not null)')
             self.policy=PolicyEngine(self.root/'policy',policy_path)
-        except BaseException:self.registered.close();raise
+        except BaseException:
+            try:
+                if self.registered:self.registered.close()
+            finally:self.lease.close()
+            raise
 
     def binding(self,rid):
         with connect(self.bind_db) as db:row=db.execute('select request_json from binding where id=?',(rid,)).fetchone()
@@ -328,8 +363,13 @@ class Console:
         return self.registered.export_bundle(ident) if kind=='registered' else self.policy.export(ident) if kind=='policy' else None
 
     def close(self):
-        try:self.registered.close()
-        finally:self.policy.close()
+        if self.lease.handle.closed:return
+        try:
+            if self.policy:self.policy.close()
+        finally:
+            try:
+                if self.registered:self.registered.close()
+            finally:self.lease.close()
 
 
 @contextmanager

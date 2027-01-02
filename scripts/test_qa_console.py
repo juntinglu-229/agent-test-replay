@@ -68,3 +68,39 @@ def test_unavailable_study_is_not_faked(tmp_path):
         assert json_req(base,'/api/catalog')[1]['study_available'] is False
         assert json_req(base,'/api/study')[0]==404
         assert json_req(base,'/study')[0]==404
+
+def test_directory_lifecycle_real_processes(tmp_path):
+    import subprocess,sys,hashlib
+    from qa_console import ROOT
+    command="""import sys;sys.path.insert(0,'scripts');from qa_console import serve
+with serve(sys.argv[1]) as (base,_):
+ print(base,flush=True)
+ input()"""
+    def start(path):
+        return subprocess.Popen([sys.executable,'-B','-c',command,str(path)],cwd=ROOT,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True)
+    def ready(proc):
+        url=proc.stdout.readline().strip()
+        assert url.startswith('http://127.0.0.1:')
+        assert json_req(url,'/health')[0]==200
+        return url
+    def finish(proc):
+        if proc.poll() is None:
+            proc.stdin.write('stop\n');proc.stdin.flush()
+            assert proc.wait(timeout=20)==0
+    def snapshot(root):
+        return {str(p.relative_to(root)):hashlib.sha256(p.read_bytes()).hexdigest() for p in root.rglob('*') if p.is_file() and p.name.endswith(('.db','.sqlite3','-wal','-shm'))}
+    one=tmp_path/'one';two=tmp_path/'two';a=start(one);b=None;other=None;recover=None
+    try:
+        url=ready(a);before=snapshot(one);assert before
+        b=start(one);out,err=b.communicate(timeout=15)
+        assert b.returncode!=0 and 'console directory already owned' in err and 'http://127.0.0.1:' not in out
+        assert snapshot(one)==before and json_req(url,'/health')[0]==200
+        other=start(two);other_url=ready(other);assert other_url!=url
+        finish(a);finish(other)
+        recover=start(one);ready(recover)
+        # Forced exit is restricted to our own test child; OS lock must release.
+        recover.terminate();recover.wait(timeout=15);recover=start(one);ready(recover);finish(recover)
+    finally:
+        for proc in (a,b,other,recover):
+            if proc is not None and proc.poll() is None:
+                proc.terminate();proc.wait(timeout=15)
