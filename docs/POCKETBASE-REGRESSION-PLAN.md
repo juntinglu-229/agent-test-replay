@@ -1,0 +1,20 @@
+# Pre-registered external project regression: PocketBase #4704
+
+Replay base `4535430c0418b6424d0020be0fec7663d43a666e`; this is a separate candidate, never changing original V5/platform or live demos. Actual PocketBase source and official Windows x64 release binaries are the targets, not a mock service. The upstream repository is now archived; this is reproduction of a published known 2024 behavior issue, not a new discovery or vulnerability. MIT license: https://github.com/pocketbase/pocketbase/blob/v0.22.8/LICENSE.md. Maintainer discussion https://github.com/pocketbase/pocketbase/discussions/4704 and release note https://github.com/pocketbase/pocketbase/releases/tag/v0.22.8.
+
+- Old v0.22.7 Git `ac76166cb2deb725ab98f92f43a7144127e9e345`; official archive SHA256 `486829cbd3ffd289a0bd06925c53b06e146037cdebd7733fc8e39c60f3b0b875`; exe `a7a0f7e12b548c36932d7c54b504ed6c29638f0b36e97f78dc4ba0f6e14dd0fb`.
+- Fixed v0.22.8 Git `8264ead4debff819275b3625679a6627abafb636`; official archive SHA256 `d761a1b8dd2808c16bd45947d1bd6efe7335c2c37c27446d3b9a13ab7f25f9b1`; exe `3f41819a5731b8ee359b3cc353297bb8a3d7c92c7936abc0523b1d6ef290beb6`. Official checksums and Go VCS build metadata matched the public source tags. Both releases contain MIT license; the source change is in `tools/search/filter.go` (`wrapLikeParams`), with an added upstream test. Other dependencies also changed, so release-level observations are not a controlled single-line source intervention.
+
+Only owned, temporary 127.0.0.1 process with fresh synthetic SQLite data and empty hooks/migrations/public directories; no domain args, auto-update, external admin browser, credential logging or real systems. A generated local fixture admin is permitted solely for creating one test collection/records; replay queries are unauthenticated GETs to that collection only. No credentials or raw runtime logs/DB shipped. Each exact release gets a separate database, the same 5 unique synthetic `code` strings: `before-code%`, `code%`, `codeX`, `pre-code%tail`, `unrelated`. Verify initial dataset and no mutations. List uses `sort=code&fields=code`, default page large enough; exact expected count and ordered `{code}` projection captured before observing any server behavior.
+
+| Case | `filter` expression (one literal backslash) | Expected ordered code list |
+|---|---|---|
+| escaped-literal-percent | `code ~ 'code\%'` | before-code%, code%, pre-code%tail |
+| explicit-wildcard-control | `code ~ '%code\%%'` | before-code%, code%, pre-code%tail |
+| ordinary-contains | `code ~ 'code'` | before-code%, code%, codeX, pre-code%tail |
+| exact-equality | `code = 'code%'` | code% |
+| no-match | `code ~ 'neverfound'` | [] |
+
+One actual GET per case per release per pass, identical fixture and query budget. Primary pass records 10 requests (5+5); independent repeat/replay another 10. A status-only baseline receives exactly the same responses, no extra requests; compare against strict semantic contract `HTTP200`, `/totalItems`, ordered `/items` projection. Hypothesis: old escaped-literal-percent returns HTTP200 with missing expected rows, stable violation; fixed returns all three and PASSED. All four controls should pass both versions; if not, preserve actual results and do not redefine cases. Report exact response count/list, constraint and repeat fingerprint, upstream source attribution and bounded limitations. No broad comparative detection-rate or production claim.
+
+Use existing Replay `HTTPContractAdapter` / `V5Store`, independently validate fixed target/query and semantic JSON types (may reuse the existing local strict helper without changing frozen sources). Export fixed synthetic scenario plus exact observed statuses, selected record anchor SHA; offline verifier must fail wrong old/fixed substitution/tampered package. The report view is explicitly recorded real results, not a live general endpoint; real CLI replays pinned target. Actual browser checks at local report and local CLI, independent QA and old frozen regression, fresh LF exact hashes, retain any setup/runtime negatives. Only candidate for review; no main push or upstream communications.
