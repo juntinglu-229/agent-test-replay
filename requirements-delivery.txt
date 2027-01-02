@@ -1,0 +1,2 @@
+# Only dependency needed for default QA Studio source demo and Windows ownership check.
+psutil==7.0.0

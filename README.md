@@ -1,150 +1,76 @@
-# Real upstream regression study: PocketBase #4704
+# Agent Test Replay · QA Studio
 
-Agent Test Replay reproduces a known historical regression across two unmodified official releases of the real PocketBase REST/SQLite application: the same `HTTP 200` escaped literal-percent query returns one instead of three expected records on v0.22.7, and all three on v0.22.8. See [actual evidence, fixed controls and reproducible commands](docs/POCKETBASE-REGRESSION.md). This is a published upstream issue reproduction, not a newly discovered vulnerability or generalized performance claim.
+**本机可复现的 Agent/API 回归验证工作台：运行、定位、对照故障，导出可独立核验的证据。**
 
----
+**本地入口：[http://127.0.0.1:8908/](http://127.0.0.1:8908/) · Windows 30 秒启动（已有依赖时）**
 
-# Real local policy application integration
+先确认 Python 3.11+ 可用；如尚未安装 `psutil`，手动运行 `python -m pip install -r requirements-delivery.txt`（仅此安装需要软件包来源，程序不会自动联网安装）。解压后双击 **`start.cmd`**，保持窗口开启，在浏览器打开上述 URL。默认两个固定合成目标无需账号、密钥、模型、Policy 数据或 PocketBase 下载。
 
-An isolated fixed-policy integration exercises the actual pinned offline Policy application through existing Replay HTTP mechanisms, with a strict new local endpoint, controlled real outage/recovery and verifiable synthetic exports. See [the local integration demonstration, commands and limits](docs/POLICY-INTEGRATION.md). Original V5 and the registered reliability platform remain unchanged.
+**三步演示：** 正常运行 → 同条件故障注入 → A/B 对照与独立回执。
 
----
-
-# Agent Test Replay
-
-A locally runnable, constraint-aware regression workbench for reproducing failures in stateful APIs. Record a structured scenario and its operation/state evidence, replay the original execution against a fresh state, then shrink the failure-inducing sequence without losing its stable business-constraint fingerprint.
-
-This is a reproducible portfolio prototype. V4 includes two controlled domains (order lifecycle and document REST APIs). V5 adds a restricted local HTTP/OpenAPI prototype and a deterministic multi-tool reservation Agent on synthetic services; broader real-Agent integrations are not yet established.
-
-## Features
-
-- Shared Trace, Target and Adapter contracts, version validation and independent business-rule checks.
-- Deterministic record/replay with stable failure fingerprints and execution evidence.
-- Dependency-aware sequence reduction for stateful failures.
-- Browser workbench, local SQLite history, evidence comparison, JSON/JUnit output, CLI and regression gates.
-- A V4 equal-budget baseline comparison evaluating controlled seeded failures, legality of candidate sequences, coverage and shrink/replay stability.
-
-## Quick start
-
-Requires Python 3.11+. The default workbench and deterministic benchmark use no paid model APIs.
-
-```bash
-python -m pip install -r requirements-test.txt
-python -m pytest -q
-```
-
-PowerShell:
+<img src="assets/screenshots/desktop-first.png" width="680" alt="实际本机桌面工作台：受控合成目标与执行入口">
 
 ```powershell
-./start-workbench.ps1
+.\start.cmd                   # 默认 8908
+.\health.cmd                  # 只核本目录拥有的真实服务
+.\stop.cmd                    # 只发送该服务的停止标记
+# 端口占用？三命令统一指定一个空闲端口：
+.\start.cmd --port 8910
+.\health.cmd --port 8910
+.\stop.cmd --port 8910
 ```
 
-Linux/macOS:
+### 3 步体验
 
-```bash
-PYTHONPATH=src python -m agent_test_replay.cli workbench
+1. 选择「订单库存与账本」→「正常幂等」，开始真实测试；独立 QA 应通过。
+2. 同目标同参数（容量 8、数量 3）选择「注入重复副作用」，再次运行；独立 QA 应阻断，数量 3→6 等业务结果可见。
+3. 在「运行对照」选择正常 A / 故障 B，生成对照并分别保存成对证据与独立核验回执。回执需要通过可信独立渠道另行核对保存；另一工作区可导入两文件、先做零执行预览，再显式运行两条独立验证。
+
+[3 分钟演示脚本](docs/DEMO-3-MIN.md) · [实际桌面对照](assets/screenshots/desktop-compare.png) · [实际手机对照](assets/screenshots/mobile-compare.png) · [手机首屏](assets/screenshots/mobile-first.png)
+
+## 功能和架构
+
+- 固定注册预约/订单两个合成业务目标，真实本地队列、多进程 worker 与租约接管；稳定业务不变量、独立 QA、真实执行证据。
+- V5 受限本地 HTTP/OpenAPI 与确定性工具 Agent 记录、重放、依赖感知缩减；不承诺通用任意 Agent 检测。
+- 同条件或受控故障对照、可核验 JSON、被选中证据绑定、跨工作区受限正常/故障复现；回执无签名，不从原包自行生成预期锚。
+- 可选独立本地真实 Policy 应用与已知 PocketBase 0.22.7→0.22.8 历史回归。默认离线演示不包含或自动启动这些第三方/外置应用。
+
+```mermaid
+flowchart LR
+  U[Browser QA Studio] --> C[Loopback QA Console]
+  C --> Q[Durable registered queue]
+  Q --> W[Worker and lease recovery]
+  W --> T[Fixed local synthetic target]
+  T --> V[Independent QA]
+  V --> E[Bound local SQLite evidence]
+  C --> P[Pair compare and preview]
+  E --> P
+  P --> X[JSON + independently preserved anchors]
+  P --> Q
 ```
 
-Open http://127.0.0.1:8765/workbench-v2/ locally. The workbench is a single-machine development tool; do not expose it to untrusted networks. The local SQLite database is generated on demand and is excluded from version control.
+[架构和目录说明](docs/ARCHITECTURE.md) · [完整历史能力与原始入口](docs/archive/README-2ef-original.md) · [V5](docs/V5-local-http-agent-replay.md) · [平台](platform/README.md) · [配对](docs/QA-COMPARE.md) · [复现](docs/QA-REPRODUCE.md)
 
-## V5 local HTTP / Agent tool replay
+## 测试验收与复现
 
-V5 accepts a restricted local OpenAPI JSON contract and an explicit loopback HTTP target. A deterministic (non-LLM) Agent records tool call IDs, arguments, HTTP responses and business-state evidence. A synthetic reservation endpoint deliberately loses acknowledgement after commit; the faulty implementation repeats a side effect on retry, while the normal control reuses the original result. Replay compares independent constraint fingerprints, and dependency-aware shrinking removes the unnecessary first inventory read (4 -> 3 operations).
-
-Start a separate V5 workbench (the older V4 workbench remains available):
+已发布业务基线 `2ef01e869a26692d596c359858576a0b35188384` 实测 LF 346 Python（69 V5、218 平台、59 专项）、63 Edge 动作与实际错配零任务。交付仅包装和文档，不改原业务界面、执行器、后端契约、样例或冻结证据。下面是本机复测命令（测试依赖需提前安装）：
 
 ```powershell
-./start-v5-workbench.ps1
-./check-v5-workbench.ps1
+python -m pip install -r requirements-test.txt -r platform/requirements-test.txt -r requirements-delivery.txt
+python -B -m pytest -q tests
+python -B -m pytest -q platform/tests
+python -B -m pytest -q scripts/test_pocketbase_study.py scripts/test_policy_workbench.py scripts/test_qa_compare.py scripts/test_qa_console.py scripts/test_qa_reproduce.py
+# 可选真实浏览器测试（另需 Playwright 和已安装 Edge，先启动独立新工作区）
+python -m pip install -r platform/requirements-browser.txt
+python -B scripts/delivery_smoke.py --url http://127.0.0.1:8908 --out workbench-data/delivery-smoke --edge <installed-msedge.exe>
 ```
 
-Or from a POSIX shell:
+[验收证据索引、SHA 和命令](docs/EVIDENCE-INDEX.md) · [交付变更与回退](docs/CHANGELOG.md) · [依赖/第三方授权](docs/THIRD-PARTY.md)
 
-```bash
-PYTHONPATH=src python -m agent_test_replay.http_workbench --port 8766 --db workbench-data/v5-workbench.db
-```
+## 限制、常见问题
 
-Open http://127.0.0.1:8766/ locally. To reproduce the exported minimal failing sequence, start the synthetic service on a separate terminal:
-
-```powershell
-$env:PYTHONPATH = "src"
-python -m agent_test_replay.http_cli serve --port 8767
-```
-
-Then in another terminal:
-
-```powershell
-$env:PYTHONPATH = "src"
-python -m agent_test_replay.http_cli replay evidence/v5/replay-package.json --base-url http://127.0.0.1:8767/faulty
-python evidence/v5/verify_final_evidence.py
-```
-
-The recorded V5 acceptance reported 64 full Python tests and 8 final HTTP-focused checks, actual local browser execution/replay/shrink/normal-control evidence and a matching exported-package CLI replay. See [recorded evidence](evidence/v5/README.md) and [reproduction guide](docs/V5-local-http-agent-replay.md). For a fresh browser demo, install Playwright in the local test environment, ensure Microsoft Edge is installed, and run `python evidence/v5/ui_acceptance.py` while the V5 workbench is running.
-
-**Publication hardening:** the workbench checks the exact bound loopback Host/port on all requests. Every write requires UTF-8 JSON; browser-supplied Origin and Fetch Metadata must be same-origin, while a native local JSON client can omit browser-only headers. This is a local browser boundary, not authentication. Built-in reservation IDs are reserved. Replaying or shrinking an unchanged built-in historical contract reconnects to the currently running synthetic service after restart, preserving the original record. The isolated hardened release passed 69 Python regression tests (including 13 HTTP-focused tests), the same-origin browser workflow, and independent synthetic package CLI replay. Custom targets keep their recorded contract and URL. Their exported replay command does not start or redirect to the reservation demonstration; start the corresponding controlled service yourself (or choose a validated explicit loopback override).
-
-The V5 target is explicitly limited to local synthetic or controlled loopback services. External hosts, redirects, authentication configurations, unsafe OpenAPI features and oversized requests/responses are rejected. Do not expose the local workbench to untrusted networks or use real write/production endpoints. No external model calls are required.
-
-## Reproduce the V4 experiments
-
-From PowerShell:
-
-```powershell
-$env:PYTHONPATH = "src"
-python -m agent_test_replay.cli demo
-python -m agent_test_replay.cli record samples/late_payment_fault.json replay-fault.json
-python -m agent_test_replay.cli replay replay-fault.json
-python -m agent_test_replay.cli shrink samples/late_payment_noisy_fault.json shrink-result.json
-python -m agent_test_replay.benchmark_v4
-```
-
-Use `export PYTHONPATH=src` instead on Linux/macOS.
-
-Recorded V4 validation: 56 pytest tests passed; 24 equal-budget trials; constraint-aware candidates 30/30 structurally valid, and both controlled injected failure classes were detected in 3/3 seeds. The original noisy order and stale-document sequences reduced from 6 to 4 and 10 to 3 steps, respectively. These results are limited to the supplied synthetic domains and are not evidence of defect detection in arbitrary production systems.
-
-See the [V4 benchmark outputs](evidence/v4/) (and [V3 baseline](evidence/v3/)). Earlier real-model experiments retained a negative result: 30/30 structurally valid model candidates, but 0/30 hit the controlled defect. Raw model request/response and usage artifacts, live database files and private workspace notes are not part of this release.
-
-## Project layout
-
-- `src/agent_test_replay/` — execution core, target adapters, constraint checker, replay/shrink, CLI and local workbench
-- `samples/` — synthetic scenario JSON fixtures
-- `tests/` — automated regression tests
-- `evidence/v3/`, `evidence/v4/` — deterministic benchmark snapshots
-
-## Scope and roadmap
-
-V5 is a restricted, offline/local prototype. The generalization to arbitrary production Agent traces, broad OpenAPI support, benchmark comparisons at realistic scale and external service integrations remain future work. Synthetic controlled evidence is not a claim of general defect-detection superiority.
-
-## Reliability platform (separate local prototype)
-
-The `platform/` directory adds a durable synthetic-task scheduler and developer workbench on top of the unchanged Replay V5 engine. P3 supports bounded configurable synthetic reservation scenarios with a current-run-specific QA gate; the earlier P2 fixed-fixture workflow remains available. See [platform documentation](platform/README.md) for architecture, reproducibility and scope.
-
-## Latest P4 reliability workbench
-
-The [platform documentation](platform/README.md) includes a one-command local startup, fixed normal and deliberately faulty examples, bounded custom inputs, actionable results and independently checked execution evidence. P4 retains the root V5 engine and the existing public synthetic fixtures. It is a local synthetic prototype, not an arbitrary Agent or production reliability platform.
-
-## Registered two-target recovery workbench
-
-The [latest reliability platform](platform/README.md) adds a real local panel and CLI for two registered synthetic targets (reservation and order/inventory ledger), with a common process-recovery engine, target-specific independent QA and bound run evidence. It preserves the prior V5/P4 entry points. See [acceptance and scope](docs/REGISTERED-TARGETS.md). This is not a general Agent or production reliability service.
-
-## Windows one-command launch and evidence export
-
-Run `./start-registered-workbench.ps1` from PowerShell (or invoke its absolute path from any working directory), then open the local 8893 panel. Stop only this launcher-owned instance with `./stop-registered-workbench.ps1`. The selected completed synthetic Run offers a bounded evidence JSON download and independent offline verification command. See [platform delivery instructions](platform/README.md).
-
-See [verified delivery scope and known limitations](docs/DELIVERY.md).
-
-## Unified local QA Studio
-
-The [QA Studio](docs/QA-CONSOLE.md) is a separate user-facing entry with a complete target → fixed scenario → actual run → diagnosis → independent replay → evidence workflow, and recorded real PocketBase comparison. Run `python -B scripts/qa_console.py --out workbench-data/qa-studio --port 8895` and open http://127.0.0.1:8895/; optional actual-policy and recorded-study connectors are described in the guide. Existing 8893/8894/V5 entry points remain unchanged.
-
-## Paired run comparison
-
-The [paired QA comparison](docs/QA-COMPARE.md) adds a read-only reference A / candidate B workflow for independently bound completed runs, fixed-condition eligibility, directed observed differences and offline verification of both original evidence packages with separate external anchors. Controlled faults, repeated runs and uncertain results remain distinct. Existing single-run and recorded historical study entries remain unchanged.
-
-## Portable registered pair reproduction
-
-The [portable reproduction flow](docs/QA-REPRODUCE.md) imports an explicitly chosen verified registered normal/fault comparison and three independent anchors, previews a bounded recipe without running, then submits two fresh independent synthetic jobs only on explicit authorization. Durable same-ID recovery and existing paired proof let another local workspace reproduce the observed controlled failure without arbitrary inputs or retaining the source package.
-
-### Independent receipt handoff
-
-For a compatible normal-A/fault-B registered comparison, export the paired evidence and separately save the small independent anchor receipt; verify and preserve the three anchors through a trusted independent channel. In another local workspace, explicitly choose the evidence and separately verified receipt, or enter the hashes manually. Preview remains read-only; start still uses the existing strict server verifier and explicit authorization. This is unsigned local evidence, not secure transport. See [portable reproduction](docs/QA-REPRODUCE.md).
+- **为什么政策与 PocketBase 未连接？** 默认 ZIP 不包含外置应用、源码、旧数据库或官方二进制；只演示真正的本地合成业务。可在自有且独立的固定版本工作区按 [Policy 联调](docs/POLICY-INTEGRATION.md)、[PocketBase 已知回归](docs/POCKETBASE-REGRESSION.md) 文档复现。后者是已知历史 issue，不是新发现或安全漏洞利用。
+- **打不开网页？** 看 start 窗口是否显示 8908 URL，再运行 health；缺 Python/psutil 会明确拒绝，程序不自动安装。若已占用，请更换空闲端口，不杀原占用进程。不要开放公网。
+- **怎么退出和保留记录？** 运行同目录同端口 `stop.cmd`，等待 start 窗口退出。已完成合成历史保存在该解压目录 `workbench-data/delivery/<port>/data`，不在源 ZIP。健康/停止核对拥有者 PID、进程创建时间、脚本及实际监听；不杀未知进程。信任本地控制目录，并非对抗同账户恶意进程的认证。强制终止或重启后，可在确认端口空闲时重新启动；不会自动重跑已接受的历史。
+- **能证明生产可靠性吗？** 不能。独立 QA 和哈希锚是受限、未签名的本地证据。真实大规模、Linux、任意在线业务以及任意 Agent 仍未验。输入只用原创合成案例，不提交实际用户数据。历史 Policy 不表示当前资格。
+- **回退？** 保留旧解压目录和原 Git 版本，新的交付包装不迁移或重写旧库。需要原版本时在另一个目录检出 `2ef01e8`（保留 LF 原始 fixture 字节），使用其 [原入口文档](docs/archive/README-2ef-original.md)，不要覆盖正在运行的目录。现存业务、旧启动脚本照旧。
