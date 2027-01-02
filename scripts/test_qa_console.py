@@ -104,3 +104,29 @@ with serve(sys.argv[1]) as (base,_):
         for proc in (a,b,other,recover):
             if proc is not None and proc.poll() is None:
                 proc.terminate();proc.wait(timeout=15)
+
+@pytest.mark.parametrize("finish_body",[True,False])
+def test_shutdown_drains_http_before_directory_release(tmp_path,finish_body):
+    import queue,threading
+    from urllib.parse import urlsplit
+    ready=queue.Queue();leave=threading.Event();finished=threading.Event()
+    def owner():
+        try:
+            with serve(tmp_path) as (base,_):
+                ready.put(base);leave.wait(timeout=15)
+        finally:finished.set()
+    t=threading.Thread(target=owner);t.start();base=ready.get(timeout=10);port=urlsplit(base).port
+    try:
+        body=json.dumps({'request_id':uuid.uuid4().hex,'target':'reservation_v1','preset':'normal'}).encode()
+        with socket.create_connection(('127.0.0.1',port),timeout=5) as client:
+            headers=f'POST /api/run HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nContent-Type: application/json\r\nContent-Length: {len(body)}\r\nConnection: close\r\n\r\n'.encode()
+            client.sendall(headers+body[:1]);time.sleep(.15);leave.set();time.sleep(.25)
+            assert not finished.is_set()
+            with pytest.raises(RuntimeError,match='console directory already owned'):Console(tmp_path)
+            if finish_body:client.sendall(body[1:])
+            response=client.recv(1024);assert int(response.split()[1])==(503 if finish_body else 400)
+        t.join(timeout=10);assert finished.is_set()
+        with serve(tmp_path) as (base,c):
+            assert json_req(base,'/api/history')[1]['runs']==[]
+            with sqlite3.connect(c.bind_db) as db:assert db.execute('select count(*) from binding').fetchone()[0]==0
+    finally:leave.set();t.join(timeout=10)

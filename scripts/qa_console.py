@@ -375,12 +375,17 @@ class Console:
 @contextmanager
 def serve(root,policy=None,port=0,study=None):
     console=Console(root,policy,study)
+    closing=threading.Event()
     class Server(ThreadingHTTPServer):
         allow_reuse_address=False
+        daemon_threads=False
+        block_on_close=True
         def server_bind(self):
             if hasattr(socket,'SO_EXCLUSIVEADDRUSE'):self.socket.setsockopt(socket.SOL_SOCKET,socket.SO_EXCLUSIVEADDRUSE,1)
             super().server_bind()
     class Handler(BaseHTTPRequestHandler):
+        def setup(self):
+            super().setup();self.connection.settimeout(5)
         def log_message(self,*a):pass
         def host(self):
             return self.headers.get_all('Host',[])==[f'127.0.0.1:{self.server.server_port}']
@@ -426,6 +431,7 @@ def serve(root,policy=None,port=0,study=None):
         def do_POST(self):
             self.close_connection=True
             if not self.host():return self.send(403,{'error':'local Host required'})
+            if closing.is_set():return self.send(503,{'error':'console shutting down'})
             origin=f'http://127.0.0.1:{self.server.server_port}'
             if self.headers.get_all('Origin',[]) not in ([],[origin]):return self.send(403,{'error':'same origin required'})
             if self.headers.get_all('Content-Type',[])!=['application/json']:return self.send(415,{'error':'JSON required'})
@@ -445,6 +451,7 @@ def serve(root,policy=None,port=0,study=None):
                         d[k]=v
                     return d
                 data=json.loads(raw.decode('utf8'),object_pairs_hook=no_duplicates)
+                if closing.is_set():return self.send(503,{'error':'console shutting down'})
                 result=console.submit(data) if path=='/api/run' else console.replay(data)
                 if not result:raise ValueError('missing binding')
                 return self.send(202,result)
@@ -455,7 +462,10 @@ def serve(root,policy=None,port=0,study=None):
     except BaseException:console.close();raise
     thread=threading.Thread(target=server.serve_forever,daemon=True);thread.start()
     try:yield f'http://127.0.0.1:{server.server_port}',console
-    finally:server.shutdown();server.server_close();thread.join(timeout=3);console.close()
+    finally:
+        closing.set()
+        server.shutdown();server.server_close();thread.join(timeout=3)
+        console.close()
 
 
 if __name__=='__main__':
