@@ -132,3 +132,7 @@ The [latest reliability platform](platform/README.md) adds a real local panel an
 Run `./start-registered-workbench.ps1` from PowerShell (or invoke its absolute path from any working directory), then open the local 8893 panel. Stop only this launcher-owned instance with `./stop-registered-workbench.ps1`. The selected completed synthetic Run offers a bounded evidence JSON download and independent offline verification command. See [platform delivery instructions](platform/README.md).
 
 See [verified delivery scope and known limitations](docs/DELIVERY.md).
+
+## Unified local QA Studio
+
+The [QA Studio](docs/QA-CONSOLE.md) is a separate user-facing entry with a complete target → fixed scenario → actual run → diagnosis → independent replay → evidence workflow, and recorded real PocketBase comparison. Run `python -B scripts/qa_console.py --out workbench-data/qa-studio --port 8895` and open http://127.0.0.1:8895/; optional actual-policy and recorded-study connectors are described in the guide. Existing 8893/8894/V5 entry points remain unchanged.
