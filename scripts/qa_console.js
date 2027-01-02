@@ -63,9 +63,9 @@ function pairPath(a,b){return '/api/compare/'+a.kind+'/'+a.id+'/'+b.id;}
 /* Guided triage selects already-recorded local evidence only, never submits a task. */
 function triageMessage(msg=''){$('triage-message').textContent=msg;show('triage-message',!!msg);}
 function clearPrepareOffer(){prepareOffer=null;show('triage-prepare',false);}
-function invalidatePreparation(){prepareEpoch++;clearPrepareOffer();preparation=null;renderPreparation();}
+function invalidatePreparation(){const hadOffer=!!prepareOffer;prepareEpoch++;clearPrepareOffer();preparation=null;renderPreparation();if(hadOffer)triageMessage('设置或选择已更改，原准备提示已失效；请重新查找。');}
 function preparationMatches(t,p,limit,quantity){const c=preparation?.fault?.config;return !!c&&t?.kind==='registered'&&t.id===c.target&&p?.id==='normal'&&limit===c.limit&&quantity===c.quantity;}
-function renderPreparation(){const value=preparation;show('prepare-note',!!value);show('prepare-return',!!value);$('prepare-return').disabled=busy||!!pending;if(!value){$('prepare-note').textContent='';return;}
+function renderPreparation(){const value=preparation;show('prepare-note',!!value);show('prepare-return',!!value);$('prepare-return').disabled=busy||!!pending;$('triage-prepare').disabled=busy||!!pending;if(!value){$('prepare-note').textContent='';return;}
  const f=value.fault,c=f.config;const id=f.id.slice(0,10);$('prepare-note').textContent=(value.phase==='submitted'?'已由你明确发起此正常运行，实际提交与结果见右侧。':'已准备正常运行，尚未执行。请核对参数后另点开始真实测试。')+' 容量 '+c.limit+' / 数量 '+c.quantity+'；原故障 '+id+'… 可只读返回。';
 }
 for(const id of ['limit','quantity'])for(const event of ['input','change'])$(id).addEventListener(event,invalidatePreparation);

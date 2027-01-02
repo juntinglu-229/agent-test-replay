@@ -40,7 +40,7 @@ def check(out,edge,port=8918):
             pick_fault();prepare();page.locator('.target').nth(0).click();invalidated();mark('manual target change invalidates')
             pick_fault();prepare();pick_fault();invalidated();mark('manual history selection invalidates')
             prepare();page.locator('#pair-right').select_option('registered:'+fault);invalidated();mark('manual pair change invalidates prepared state')
-            pick_fault();guide();page.locator('#advanced').evaluate('(e)=>{e.open=true}');page.locator('#limit').fill('7');expect(page.locator('#triage-prepare')).not_to_be_visible();counts(1);mark('manual edit invalidates existing no-match offer before preparation')
+            pick_fault();guide();page.locator('#advanced').evaluate('(e)=>{e.open=true}');page.locator('#limit').fill('7');expect(page.locator('#triage-prepare')).not_to_be_visible();expect(page.locator('#triage-message')).to_contain_text('准备提示已失效');counts(1);mark('manual edit invalidates existing no-match offer before preparation')
             page.evaluate("""() => {const original=window.fetch;window.fetch=async (...args)=>{const r=await original(...args);if(window.prepareDelay&&String(args[0])==='/api/history'){window.prepareDelay=false;await new Promise(x=>setTimeout(x,700));}return r;};window.prepareDelay=true;}""");page.locator('#triage-find').click()
             for _ in range(100):
                 if page.evaluate('window.prepareDelay===false'):break
