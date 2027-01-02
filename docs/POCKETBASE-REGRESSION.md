@@ -43,3 +43,18 @@ python -m pytest -q scripts/test_pocketbase_study.py
 ```
 
 The replay CLI starts a new verified actual release with a fresh synthetic DB and repeats the selected query. Original V5/registered workbench and fixed source hashes are preserved. Local raw databases, generated fixture credentials, logs, screenshots and process state stay out of Git. The exact candidate's final acceptance evidence is indexed separately. The before/after actual comparison is narrowly scoped: five synthetic rows, one known escaped-percent bug, same deterministic query configuration and no general claim of fuzzing effectiveness or production reliability. Linux was not tested.
+
+## Portable cross-release developer evidence
+
+The existing read-only report now derives a compact cross-version result from the complete validated recorded matrix and provides separate **complete evidence JSON** and **independent receipt** downloads. It binds the ten original canonical packages to their existing independent version/case/record/SHA anchors and all 60 original/repeat record/run/event identities. No raw DB, URL, credentials, target executable, upstream source or new execution is in either JSON. The fixed report is about the known historical #4704 query only, not a new discovery or a general release gate.
+
+```powershell
+# From actual already-exported/verified study; no target execution or network.
+python -B scripts/pocketbase_decision.py export --study <verified-study> --out workbench-data/pb-decision-new
+# In another local workspace with source code, verify using independently preserved receipt.
+python -B scripts/pocketbase_decision.py verify --bundle <pocketbase-4704-release-decision.json> --receipt <pocketbase-4704-independent-receipt.json>
+```
+
+The verifier uses strict canonical bounded JSON (128 KiB bundle, 16 KiB receipt), original singleton business verification and independently preserved ordered anchors; it derives the fixed old 1/3 violation, pinned new 3/3 pass, all eight controls, one GET per case and ten HTTP200 observed packages. Do not derive the receipt from a package you intend to verify; save/confirm it through a trusted independent channel. A receipt is not a signature. The local exporter previously verifies actual original/repeat persisted bindings; the offline aggregate checker can validate the projected `repeat_matched` records and identities but cannot reconstruct raw repeated observations or prove an original DB.
+
+Actual browser/CLI acceptance on a private finalized study copy: `python -B scripts/pocketbase_decision_browser.py --study <verified-study-copy> --out workbench-data/pb-decision-edge --edge <installed-msedge.exe> --port 8918`. Both original report and QA Studio `/study` remain GET-only; no new target run or new model.

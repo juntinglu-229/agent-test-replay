@@ -18,8 +18,10 @@ def uuid4(value):
     except (ValueError,AttributeError):return False
 
 def strict_load(path):
-    raw=Path(path).read_bytes()
-    if len(raw)>32768:raise ValueError('evidence exceeds fixed size')
+    return strict_load_bytes(Path(path).read_bytes())
+
+def strict_load_bytes(raw):
+    if type(raw) is not bytes or len(raw)>32768:raise ValueError('evidence exceeds fixed size')
     def no_dupes(pairs):
         d={}
         for k,v in pairs:
@@ -38,7 +40,10 @@ def derive(code_list,count,case):
     return ('VIOLATION' if violations else 'PASSED',violations,not violations)
 
 def verify(path,version,case,expected_record,expected_sha):
-    raw,p=strict_load(path)
+    return verify_bytes(Path(path).read_bytes(),version,case,expected_record,expected_sha)
+
+def verify_bytes(raw,version,case,expected_record,expected_sha):
+    raw,p=strict_load_bytes(raw)
     if version not in PINS or case not in CASES or not uuid4(expected_record) or not re.fullmatch(r'[a-f0-9]{64}',expected_sha):raise ValueError('invalid external anchors')
     if sha(raw)!=expected_sha or type(p) is not dict or set(p)!=KEYS or p['schema']!=SCHEMA:raise ValueError('schema or external SHA mismatch')
     if (p['version'],p['case'],p['record_id'])!=(version,case,expected_record):raise ValueError('external version/case/record mismatch')

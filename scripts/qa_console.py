@@ -18,6 +18,7 @@ from agent_test_replay.http_workbench import V5Store, _scenario_from_request
 from policy_real_acceptance import Policy, config, canonical, pointer
 from policy_workbench import execute_policy, strict_json_equal
 from pocketbase_report import load as load_study, render as render_study
+from pocketbase_decision import build as build_study_decision,BUNDLE_FILE,RECEIPT_FILE
 from qa_compare import from_console as compare_records, CompareError
 from qa_reproduce import ReproductionStore, ReproductionError, preview as reproduction_preview, IMPORT_BODY_LIMIT
 
@@ -412,7 +413,9 @@ def serve(root,policy=None,port=0,study=None):
                 if p=='/console.js':return self.send(200,(ROOT/'scripts/qa_console.js').read_bytes(),'application/javascript')
                 if p=='/health':return self.send(200,{'status':'ok','mode':SCHEMA,'policy_available':console.policy.available})
                 if p=='/study' and console.study:
-                    rows,_,_=load_study(console.study);return self.send(200,render_study(rows).replace('/package/','/study/package/').encode('utf8'),'text/html; charset=utf-8')
+                    rows,payloads,bound=load_study(console.study);_,_,decision=build_study_decision(rows,payloads,bound);return self.send(200,render_study(rows,decision).replace('/package/','/study/package/').replace('/decision/','/study/decision/').encode('utf8'),'text/html; charset=utf-8')
+                if console.study and p in {'/study/decision/bundle','/study/decision/receipt'}:
+                    bundle,receipt,_=build_study_decision(*load_study(console.study));return self.send(200,bundle if p.endswith('/bundle') else receipt,'application/json',BUNDLE_FILE if p.endswith('/bundle') else RECEIPT_FILE)
                 if console.study and (sm:=re.fullmatch(r'/study/package/(0\.22\.[78])/([a-z-]+)',p or '')):
                     _,payloads,bound=load_study(console.study);key=sm.groups()
                     if key in payloads:return self.send(200,payloads[key],'application/json',bound[key]['file'])
