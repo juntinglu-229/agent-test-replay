@@ -1,3 +1,9 @@
+# Real upstream regression study: PocketBase #4704
+
+Agent Test Replay reproduces a known historical regression across two unmodified official releases of the real PocketBase REST/SQLite application: the same `HTTP 200` escaped literal-percent query returns one instead of three expected records on v0.22.7, and all three on v0.22.8. See [actual evidence, fixed controls and reproducible commands](docs/POCKETBASE-REGRESSION.md). This is a published upstream issue reproduction, not a newly discovered vulnerability or generalized performance claim.
+
+---
+
 # Real local policy application integration
 
 An isolated fixed-policy integration exercises the actual pinned offline Policy application through existing Replay HTTP mechanisms, with a strict new local endpoint, controlled real outage/recovery and verifiable synthetic exports. See [the local integration demonstration, commands and limits](docs/POLICY-INTEGRATION.md). Original V5 and the registered reliability platform remain unchanged.
