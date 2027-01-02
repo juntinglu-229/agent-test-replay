@@ -140,3 +140,7 @@ The [QA Studio](docs/QA-CONSOLE.md) is a separate user-facing entry with a compl
 ## Paired run comparison
 
 The [paired QA comparison](docs/QA-COMPARE.md) adds a read-only reference A / candidate B workflow for independently bound completed runs, fixed-condition eligibility, directed observed differences and offline verification of both original evidence packages with separate external anchors. Controlled faults, repeated runs and uncertain results remain distinct. Existing single-run and recorded historical study entries remain unchanged.
+
+## Portable registered pair reproduction
+
+The [portable reproduction flow](docs/QA-REPRODUCE.md) imports an explicitly chosen verified registered normal/fault comparison and three independent anchors, previews a bounded recipe without running, then submits two fresh independent synthetic jobs only on explicit authorization. Durable same-ID recovery and existing paired proof let another local workspace reproduce the observed controlled failure without arbitrary inputs or retaining the source package.

@@ -19,6 +19,7 @@ from policy_real_acceptance import Policy, config, canonical, pointer
 from policy_workbench import execute_policy, strict_json_equal
 from pocketbase_report import load as load_study, render as render_study
 from qa_compare import from_console as compare_records, CompareError
+from qa_reproduce import ReproductionStore, ReproductionError, preview as reproduction_preview, IMPORT_BODY_LIMIT
 
 ID = re.compile(r'[a-f0-9]{32}')
 KINDS = {'registered', 'policy'}
@@ -267,6 +268,7 @@ class Console:
                 marker.write_bytes(canonical(expected))
             self.registered=RegisteredJobQueue(self.root/'registered');self.bind_db=self.root/'request-bindings.sqlite3';self.lock=threading.RLock()
             with connect(self.bind_db) as db:db.execute('create table if not exists binding(id text primary key,request_json text not null)')
+            self.reproduction=ReproductionStore(self)
             self.policy=PolicyEngine(self.root/'policy',policy_path)
         except BaseException:
             try:
@@ -418,6 +420,14 @@ def serve(root,policy=None,port=0,study=None):
                     rows,_,_=load_study(console.study);return self.send(200,{'cases':[{'version':v,'case':c,'status':r['observed']['status'],'http':r['observed']['http'],'count':r['observed']['count'],'expected':r['expected_count']} for (v,c),r in rows.items()]})
                 if p=='/api/catalog':return self.send(200,console.catalog())
                 if p=='/api/history':return self.send(200,{'runs':console.history()})
+                if p=='/api/reproduce/history':return self.send(200,{'reproductions':console.reproduction.history()})
+                reproduction=re.fullmatch(r'/api/reproduce/([a-f0-9]{32})',p or '')
+                if reproduction:
+                    try:v=console.reproduction.view(reproduction.group(1))
+                    except ReproductionError as error:return self.send(422,{'error':error.code})
+                    if not v:return self.send(404,{'error':'unknown_reproduction'})
+                    return self.send(200,v)
+
                 pair=re.fullmatch(r'/api/compare/(registered|policy)/([a-f0-9]{32})/([a-f0-9]{32})(/export)?',p or '')
                 if pair:
                     kind,left,right,action=pair.groups()
@@ -446,9 +456,11 @@ def serve(root,policy=None,port=0,study=None):
             if self.headers.get_all('Origin',[]) not in ([],[origin]):return self.send(403,{'error':'same origin required'})
             if self.headers.get_all('Content-Type',[])!=['application/json']:return self.send(415,{'error':'JSON required'})
             path=self.path_only()
-            if path not in {'/api/run','/api/replay'}:return self.send(404,{'error':'not found'})
+            if path not in {'/api/run','/api/replay','/api/reproduce/preview','/api/reproduce/start','/api/reproduce/resume'}:return self.send(404,{'error':'not found'})
+            maximum=IMPORT_BODY_LIMIT if path in {'/api/reproduce/preview','/api/reproduce/start'} else 4096
+            digits=6 if maximum==IMPORT_BODY_LIMIT else 4
             lengths=self.headers.get_all('Content-Length',[])
-            if self.headers.get('Transfer-Encoding') or len(lengths)!=1 or not re.fullmatch(r'[0-9]{1,4}',lengths[0]) or not 1<=int(lengths[0])<=4096:
+            if self.headers.get('Transfer-Encoding') or len(lengths)!=1 or not re.fullmatch(r'[0-9]{1,'+str(digits)+r'}',lengths[0]) or not 1<=int(lengths[0])<=maximum:
                 return self.send(400,{'error':'bounded body required'})
             self.connection.settimeout(3)
             try:
@@ -462,9 +474,13 @@ def serve(root,policy=None,port=0,study=None):
                     return d
                 data=json.loads(raw.decode('utf8'),object_pairs_hook=no_duplicates)
                 if closing.is_set():return self.send(503,{'error':'console shutting down'})
-                result=console.submit(data) if path=='/api/run' else console.replay(data)
+                if path=='/api/reproduce/preview':return self.send(200,reproduction_preview(data))
+                if path=='/api/reproduce/start':result=console.reproduction.start(data)
+                elif path=='/api/reproduce/resume':result=console.reproduction.resume(data)
+                else:result=console.submit(data) if path=='/api/run' else console.replay(data)
                 if not result:raise ValueError('missing binding')
                 return self.send(202,result)
+            except ReproductionError as error:return self.send(409 if error.code=='identity_conflict' else 422,{'error':error.code})
             except QueueConflict:return self.send(409,{'error':'request identity conflict'})
             except QueueFull:return self.send(429,{'error':'local queue full'})
             except (ValueError,KeyError,TypeError,UnicodeError,RecursionError,TimeoutError,OSError):return self.send(400,{'error':'invalid fixed console request'})
