@@ -22,7 +22,7 @@ flowchart TB
 - `samples/`, `platform/fixtures/`: 原创、有限合成输入，保留字节冻结契约。默认 UI 无需载入外部文件。
 - `scripts/delivery_launcher.py`, root `start.cmd`, `health.cmd`, `stop.cmd`: 仅 Windows 交付包装；由拥有者控制标记停止，复用真实 `serve` 上下文。
 - `assets/screenshots/`: 本次独立合成实际运行截图；无浏览器账户信息或外部素材。
-- `docs/`, `docs/archive/`: 当前指南和历史参考；未迁移任何运行和测试文件。
+- `docs/`, `docs/archive/`: 当前指南与旧预注册计划归档；未迁移任何运行和测试文件。
 - `evidence/`: 原有小型公开合成基线供复现；较大私有原始证据不随 ZIP。
 - `workbench-data/`: 运行时生成、忽略，ZIP 不包含。
 

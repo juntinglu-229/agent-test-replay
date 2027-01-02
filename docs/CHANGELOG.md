@@ -2,7 +2,7 @@
 
 ## 2027-01-03 · 交付包装
 
-仅重新组织 README、指南、图示、验收索引、合成实际截图、新 Windows 启停/健康包装和可选本地浏览器验收脚本。未更改业务/前端功能、原验证契约、原 fixtures、旧启动入口或原运行路径。原 README 保存于 `docs/archive/README-2ef-original.md`，其余实现/预注册文档保留原路径，不删除原证据。
+仅重新组织 README、指南、图示、验收索引、合成实际截图、新 Windows 启停/健康包装和可选本地浏览器验收脚本。未更改业务/前端功能、原验证契约、原 fixtures、旧启动入口或原运行路径。原 README 保存于 `docs/archive/README-2ef-original.md`，六份无运行依赖的旧预注册计划原字节归档于 `docs/archive/`，当前指南与运行/测试 fixture 保留原路径，不删除原证据。
 
 ## Published rollback: 2ef01e869a26692d596c359858576a0b35188384
 
