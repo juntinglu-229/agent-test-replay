@@ -10,7 +10,7 @@ function button(text,cls,onClick){let x=el('button',text,cls);x.type='button';x.
 function fmt(v){return v===null?'无':v===undefined?'未返回':typeof v==='string'?v:JSON.stringify(v);}
 function stateClass(s){return Object.hasOwn(labels,s)?s:'';}
 function status(s){$('status').className='status '+stateClass(s);$('status').textContent=labels[s]||'未知状态';}
-function resetView(text='当前运行'){selected=null;$('view-label').textContent=text;show('empty',true);show('result',false);$('status').className='status';$('status').textContent='尚未开始';$('download-message').textContent='';$('technical').open=false;show('result-actions',false);}
+function resetView(text='当前运行'){selected=null;$('view-label').textContent=text;show('empty',true);show('result',false);$('status').className='status';$('status').textContent='尚未开始';$('download-message').textContent='';$('technical').open=false;show('result-actions',false);show('triage-find',false);triageMessage();}
 function check(v){if(!v||!['registered','policy'].includes(v.kind)||!/^[a-f0-9]{32}$/.test(v.id)||!/^[a-f0-9]{32}$/.test(v.request_id)||typeof v.target!=='string'||typeof v.preset!=='string'||!Object.hasOwn(labels,v.state))throw Error('响应缺少有效身份');return v;}
 function bindMatch(v,expect){check(v);if(Object.entries(expect).some(([k,val])=>k==='config'?(!v.config||Object.keys(v.config).length!==Object.keys(val).length||Object.keys(val).some(x=>v.config[x]!==val[x])):v[k]!==val))throw Error('响应身份与当前任务不一致');return v;}
 function sleep(ms){return new Promise(r=>setTimeout(r,ms));}
@@ -26,7 +26,7 @@ function render(v,historical=false){selected=check(v);status(v.state);$('view-la
  $('fingerprint').textContent=v.fingerprint?.length?'故障指纹：'+v.fingerprint.join(' · '):'';show('fingerprint',!!v.fingerprint?.length);
  const timeline=$('timeline');timeline.replaceChildren();for(const t of v.timeline||[]){const li=el('div',undefined,'event');li.append(el('b',t.title),el('span',t.status+' · '+t.detail));timeline.append(li);}
  $('technical-json').textContent=JSON.stringify({id:v.id,request_id:v.request_id,run_id:v.run_id,record_id:v.record_id,config:v.config,export:v.export,verify:verifier(v)},null,2);
- show('technical',!!v.timeline?.length||!!v.export);const actionable=terminal.has(v.state)&&!!v.export;show('result-actions',actionable);show('replay',actionable);show('export',actionable);$('export').disabled=false;$('replay').disabled=false;
+ show('technical',!!v.timeline?.length||!!v.export);const actionable=terminal.has(v.state)&&!!v.export;show('result-actions',actionable);show('replay',actionable);show('export',actionable);show('triage-find',triageEvidence(v,'faulty'));triageMessage();$('triage-find').disabled=false;$('export').disabled=false;$('replay').disabled=false;
 }
 async function poll(v,k,historical=false){let expected={kind:v.kind,id:v.id,request_id:v.request_id,target:v.target,preset:v.preset};if(v.kind==='registered')expected.config=v.config;for(let n=0;n<240&&!terminal.has(v.state);n++){await sleep(650);if(k!==epoch)return;v=bindMatch(await req(path(v)),expected);if(k!==epoch)return;render(v,historical);}if(k===epoch&&!terminal.has(v.state))alert('任务仍在运行；请通过运行历史刷新查看。');}
 function nonce(){return crypto.randomUUID().replaceAll('-','');}
@@ -45,7 +45,7 @@ $('refresh-history').addEventListener('click',loadHistory);
 let pairRows=new Map(),pairEpoch=0,pairReceipt=null,pairBusy=false;
 const pairError={same_run:'请选择两个不同的已完成运行。',different_target:'只能比较同一个目标。请选择相同业务。',different_condition:'测试条件不同。容量、数量或固定政策案例必须一致。',unavailable:'至少一份独立证据不可用或尚未完成，请刷新历史并重选。',unsupported_projection:'目标返回了不支持的字段投影；不生成可能误导的对照。',policy_projection_mismatch:'政策投影与已绑定原证据不一致，请重新运行后选择。',invalid_evidence:'证据无法独立核验，已拒绝生成对照。',invalid_selection:'运行身份无效，重新选择。'};
 function pairMessage(msg=''){ $('pair-alert').textContent=msg;show('pair-alert',!!msg); }
-function pairReset(){pairEpoch++;pairReceipt=null;pairBusy=false;show('pair-empty',true);show('pair-result',false);$('pair-export').disabled=true;$('pair-download-status').textContent='';$('pair-technical').open=false;show('pair-anchor-export',false);show('pair-repro-link',false);$('pair-handoff-note').textContent='';}
+function pairReset(){pairEpoch++;pairReceipt=null;pairBusy=false;show('pair-empty',true);$('pair-empty').textContent='先完成两次可验证运行；对照不会重新执行或影响当前结果。';show('pair-result',false);$('pair-export').disabled=true;$('pair-download-status').textContent='';$('pair-technical').open=false;show('pair-anchor-export',false);show('pair-repro-link',false);$('pair-handoff-note').textContent='';$('pair-guide-status').textContent='';show('pair-guide-status',false);}
 function pairKey(v){return v.kind+':'+v.id;}
 function pairIdentity(v){return v.kind==='registered'?v.export.job_id:v.export.record_id;}
 function pairSelected(){return [pairRows.get($('pair-left').value),pairRows.get($('pair-right').value)];}
@@ -59,6 +59,34 @@ function pairHistory(runs){
 }
 for(const id of ['pair-left','pair-right'])$(id).addEventListener('change',()=>{pairReset();pairMessage();pairControls();});
 function pairPath(a,b){return '/api/compare/'+a.kind+'/'+a.id+'/'+b.id;}
+/* Guided triage selects already-recorded local evidence only, never submits a task. */
+function triageMessage(msg=''){$('triage-message').textContent=msg;show('triage-message',!!msg);}
+function triageEvidence(v,mode){
+ const c=v?.config,e=v?.export,hex=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x),id=x=>typeof x==='string'&&/^[a-f0-9]{32}$/.test(x);
+ if(v?.kind!=='registered'||!id(v.id)||!id(v.request_id)||!['reservation_v1','order_inventory_v1'].includes(v.target)||v.preset!==mode||!Number.isFinite(v.created)||!c||Object.keys(c).sort().join(',')!=='limit,mode,name,quantity,schema_version,target'||c.schema_version!==1||c.target!==v.target||c.mode!==mode||typeof c.name!=='string'||!Number.isInteger(c.limit)||!Number.isInteger(c.quantity)||c.quantity<1||c.quantity>c.limit||c.limit>8||!e||e.job_id!==v.id||typeof v.run_id!=='string'||!v.run_id||e.run_id!==v.run_id||!hex(e.sha256)||!hex(e.config_sha256)||!e.anchors||!['request_id_sha256','source_result_sha256','payload_sha256'].every(k=>hex(e.anchors[k]))||!Array.isArray(v.fingerprint))return false;
+ return mode==='normal'?v.state==='SUCCEEDED'&&v.qa==='PASS'&&v.fingerprint.length===0:v.state==='BLOCKED'&&v.qa==='FAIL'&&v.fingerprint.length>0&&v.fingerprint.every(x=>typeof x==='string'&&x.length>0);
+}
+function triageSameRecord(a,b){return triageEvidence(a,'faulty')&&triageEvidence(b,'faulty')&&a.id===b.id&&a.request_id===b.request_id&&a.run_id===b.run_id&&a.export.sha256===b.export.sha256&&a.export.config_sha256===b.export.config_sha256&&a.created===b.created&&a.fingerprint.length===b.fingerprint.length&&a.fingerprint.every((x,i)=>x===b.fingerprint[i])&&['request_id_sha256','source_result_sha256','payload_sha256'].every(k=>a.export.anchors[k]===b.export.anchors[k])&&Object.keys(a.config).every(k=>a.config[k]===b.config[k]);}
+function triageNormal(a,b){return triageEvidence(a,'normal')&&a.id!==b.id&&a.target===b.target&&a.config.schema_version===b.config.schema_version&&a.config.limit===b.config.limit&&a.config.quantity===b.config.quantity;}
+$('triage-find').addEventListener('click',async()=>{
+ const v=selected,k=epoch,p=pairEpoch;if(!triageEvidence(v,'faulty')||$('triage-find').disabled)return;
+ if(pairBusy){triageMessage('当前正在生成对照，请完成后重试。');return;}
+ $('triage-find').disabled=true;triageMessage('正在查找同条件的已核验正常运行；不会创建任务。');
+ try{
+  const r=await req('/api/history');if(k!==epoch||!triageSameRecord(v,selected))return;
+  if(p!==pairEpoch||pairBusy){triageMessage('其他对照选择已更改，未覆盖；可重新查找。');return;}
+  if(!Array.isArray(r.runs)||r.runs.length>60)throw Error('无法读取可靠运行历史，请稍后重试。');const runs=r.runs;runs.forEach(check);if(new Set(runs.map(pairKey)).size!==runs.length)throw Error('运行历史含重复身份，无法可靠选择对照。');
+  const found=runs.filter(x=>x.kind==='registered'&&x.id===v.id);if(found.length!==1||!triageSameRecord(v,found[0]))throw Error('所选故障不在当前可核验历史中；请刷新历史或重新明确执行。');
+  const normals=runs.filter(x=>triageNormal(x,v)).sort((a,b)=>b.created-a.created||a.id.localeCompare(b.id));
+  const condition='容量 '+v.config.limit+' / 数量 '+v.config.quantity;
+  if(!normals.length){const label=catalog.find(t=>t.id===v.target)?.title||v.target;triageMessage('最近历史没有同条件已通过 QA 的正常运行。请在「'+label+'」选择正常幂等，设置 '+condition+'，明确运行后再回来查找；本次未创建任务。');return;}
+  pairHistory(runs);pairReset();
+  $('pair-left').value=pairKey(normals[0]);$('pair-right').value=pairKey(found[0]);const [a,b]=pairSelected();if(!a||!b||!triageNormal(a,b)||!triageSameRecord(v,b)||pairValidate(a,b))throw Error('对照选择已变化，请重试。');
+  pairMessage();pairControls();$('pair-guide-status').textContent='找到 '+normals.length+' 条同条件正常运行（'+condition+'），已选择最新已通过独立 QA 的正常 A；B 为所选故障。请核对后生成只读对照，或手动修改选择。';show('pair-guide-status',true);$('pair-empty').textContent='已预选两次已记录运行。核对 A/B 后点击生成对照；不会重新执行。';
+  triageMessage('已为所选故障预选同条件正常对照；请核对并生成，不会重新运行。');$('pair-compare').scrollIntoView({block:'start'});$('pair-run').focus({preventScroll:true});
+ }catch(e){if(k===epoch&&triageSameRecord(v,selected))triageMessage(e.message);}
+ finally{if(k===epoch&&triageSameRecord(v,selected))$('triage-find').disabled=false;}
+});
 function pairVerifyPreview(r,a,b){
  const q=r?.receipt,c=r?.comparison,s=r?.selection;const hex=v=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v);
  if(!q||!c||!s||s.kind!==a.kind||s.left!==a.id||s.right!==b.id||q.schema!=='qa-console-paired-evidence-v1'||!hex(q.sha256)||!hex(q.left_anchor_sha256)||!hex(q.right_anchor_sha256)||q.left_record_id!==pairIdentity(a)||q.right_record_id!==pairIdentity(b)||q.left_package_sha256!==a.export.sha256||q.right_package_sha256!==b.export.sha256||c.left.record_id!==q.left_record_id||c.right.record_id!==q.right_record_id||c.target!==a.target||c.kind!==a.kind)throw Error('对照身份与选定的两份证据不一致。');
